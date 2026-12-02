@@ -1009,6 +1009,15 @@ app.whenReady().then(() => {
         }
       }
       
+      // Songs often live on a different drive (Windows) or top-level folder
+      // (macOS/Linux) than the app, which makes them a different URL origin.
+      // Web Audio outputs silence for cross-origin media unless the response
+      // carries CORS headers, so allow reads from the app's own pages only.
+      const requestOrigin = request.headers.get('origin') || '';
+      const corsHeaders = requestOrigin.startsWith('app-media://')
+        ? { 'Access-Control-Allow-Origin': requestOrigin, 'Vary': 'Origin' }
+        : {};
+
       const stat = fs.statSync(filePath);
       const fileSize = stat.size;
       const range = request.headers.get('range');
@@ -1062,7 +1071,8 @@ app.whenReady().then(() => {
             'Content-Range': `bytes ${start}-${end}/${fileSize}`,
             'Accept-Ranges': 'bytes',
             'Content-Length': chunksize.toString(),
-            'Content-Type': contentType
+            'Content-Type': contentType,
+            ...corsHeaders
           }
         });
       } else {
@@ -1072,7 +1082,8 @@ app.whenReady().then(() => {
           status: 200,
           headers: {
             'Content-Length': fileSize.toString(),
-            'Content-Type': contentType
+            'Content-Type': contentType,
+            ...corsHeaders
           }
         });
       }
