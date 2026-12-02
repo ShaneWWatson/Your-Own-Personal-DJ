@@ -116,6 +116,45 @@ function escapeHtml(str) {
     .replace(/'/g, '&#039;');
 }
 
+const HEALTH_AUDIO_EXTS = ['.mp3', '.wav', '.m4a', '.flac', '.ogg', '.wma'];
+const SAFE_IMAGE_MIMES = new Set([
+  'image/jpeg',
+  'image/png',
+  'image/gif',
+  'image/webp',
+  'image/bmp',
+  'image/avif'
+]);
+const OAUTH_HTML_HEADERS = {
+  'Content-Type': 'text/html; charset=utf-8',
+  'X-Content-Type-Options': 'nosniff',
+  'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'"
+};
+
+function sanitizeImageMime(rawFormat) {
+  let mime = (rawFormat || 'image/jpeg').toLowerCase().trim();
+  if (!mime.includes('/')) mime = 'image/' + mime;
+  if (mime === 'image/jpg') mime = 'image/jpeg';
+  return SAFE_IMAGE_MIMES.has(mime) ? mime : 'image/jpeg';
+}
+
+function safeEqualStrings(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string' || !a || !b) return false;
+  const bufA = Buffer.from(a, 'utf8');
+  const bufB = Buffer.from(b, 'utf8');
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+function isTrustedSender(event) {
+  return Boolean(
+    event &&
+    event.senderFrame &&
+    typeof event.senderFrame.url === 'string' &&
+    event.senderFrame.url.startsWith('app-media:')
+  );
+}
+
 // --- Secret storage (encryption at rest) -------------------------------------
 // Secret fields in the JSON config files (API keys, OAuth tokens, shared
 // secrets) are encrypted with Electron safeStorage — DPAPI on Windows — so
@@ -212,7 +251,7 @@ function saveAiConfig() {
     provider: aiConfig.provider,
     apiKey: protectSecret(aiConfig.apiKey),
     model: aiConfig.model,
-  }), 'utf8');
+  }), { encoding: 'utf8', mode: 0o600 });
 }
 
 // --- Discord Integration ----------------------------------------------------
@@ -259,7 +298,7 @@ function saveDiscordConfig() {
       clientSecret: protectSecret(discordConfig.clientSecret),
       accessToken: protectSecret(discordConfig.accessToken),
       refreshToken: protectSecret(discordConfig.refreshToken),
-    }, null, 2), 'utf8');
+    }, null, 2), { encoding: 'utf8', mode: 0o600 });
   } catch (err) {
     writeDebugLog(`[discord-config-save-error] ${err.message}`);
   }
@@ -446,7 +485,7 @@ function saveLastfmConfig() {
       ...lastfmConfig,
       apiSecret: protectSecret(lastfmConfig.apiSecret),
       sessionKey: protectSecret(lastfmConfig.sessionKey),
-    }, null, 2), 'utf8');
+    }, null, 2), { encoding: 'utf8', mode: 0o600 });
   } catch (err) {
     writeDebugLog(`[lastfm-config-save-error] ${err.message}`);
   }
@@ -667,6 +706,9 @@ function normalizeLyricsValue(value) {
 }
 
 async function getLyricsForPath(filePath) {
+  if (typeof filePath !== 'string' || !HEALTH_AUDIO_EXTS.includes(path.extname(filePath).toLowerCase())) {
+    return null;
+  }
   if (lyricsCache.has(filePath)) return lyricsCache.get(filePath);
   let lyrics = null;
   try {
@@ -731,6 +773,7 @@ function aiStatusSnapshot() {
 ipcMain.handle('ai-get-status', () => aiStatusSnapshot());
 
 ipcMain.handle('ai-set-config', async (event, config) => {
+  if (!isTrustedSender(event)) return { ok: false, error: 'unauthorized' };
   if (config && AI_PROVIDERS.includes(config.provider)) {
     aiConfig.provider = config.provider;
   }
@@ -764,7 +807,11 @@ ipcMain.handle('ai-set-config', async (event, config) => {
  * Tracks without embedded lyrics are skipped (the caller falls back to the
  * existing sonic/keyword pipeline for those).
  */
-ipcMain.handle('ai-analyze-lyrics', async (event, { tracks, moodDescription, moodKey }) => {
+ipcMain.handle('ai-analyze-lyrics', async (event, payload) => {
+  if (!isTrustedSender(event)) {
+    return { results: [], analyzed: 0, skippedNoLyrics: 0, error: 'unauthorized' };
+  }
+  const { tracks, moodDescription, moodKey } = payload || {};
   const useLocal = aiConfig.provider === 'local';
   if (useLocal && !findLocalModelFile()) {
     return { results: [], analyzed: 0, skippedNoLyrics: 0, error: localModelDownloading ? 'model-downloading' : 'model-not-ready' };
@@ -772,9 +819,10 @@ ipcMain.handle('ai-analyze-lyrics', async (event, { tracks, moodDescription, moo
   if (!useLocal && !getAnthropicClient()) {
     return { results: [], analyzed: 0, skippedNoLyrics: 0, error: 'not-configured' };
   }
-  if (!Array.isArray(tracks) || !moodDescription) {
+  if (!Array.isArray(tracks) || typeof moodDescription !== 'string' || !moodDescription.trim()) {
     return { results: [], analyzed: 0, skippedNoLyrics: 0, error: 'bad-request' };
   }
+  const safeMoodDescription = moodDescription.trim().slice(0, 500);
 
   const batchSize = useLocal ? AI_LOCAL_BATCH_SIZE : AI_CLOUD_BATCH_SIZE;
   const lyricsCap = useLocal ? AI_LOCAL_LYRICS_CHAR_CAP : AI_CLOUD_LYRICS_CHAR_CAP;
@@ -799,7 +847,7 @@ ipcMain.handle('ai-analyze-lyrics', async (event, { tracks, moodDescription, moo
       `### Song ${i + 1}\nTitle: ${t.title || 'Unknown'}\nArtist: ${t.artist || 'Unknown'}\n` +
       `Lyrics:\n${t.lyrics.slice(0, lyricsCap)}`
     ).join('\n\n');
-    const userText = `Requested mood: "${moodDescription}"\n\nFor each song below, does its lyrical content fit that mood?\n\n${songList}`;
+    const userText = `Requested mood: "${safeMoodDescription}"\n\nFor each song below, does its lyrical content fit that mood?\n\n${songList}`;
 
     try {
       const parsed = useLocal
@@ -896,14 +944,22 @@ function createWindow() {
 }
 
 // Security hardening (Electron security checklist):
-// no window can spawn popups, and no window can navigate away from app pages.
+// no window can spawn popups, embed webviews, or navigate away from app pages.
 app.on('web-contents-created', (event, contents) => {
   contents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  contents.on('will-attach-webview', (e) => {
+    e.preventDefault();
+    writeDebugLog('[security] Blocked webview attachment');
+  });
   contents.on('will-navigate', (e, navUrl) => {
-    if (!navUrl.startsWith('app-media:')) {
-      e.preventDefault();
-      writeDebugLog(`[security] Blocked navigation attempt to: ${navUrl}`);
-    }
+    try {
+      const parsed = new URL(navUrl);
+      if (parsed.protocol === 'app-media:' && (parsed.pathname.endsWith('/index.html') || parsed.pathname.endsWith('/audio.html'))) {
+        return;
+      }
+    } catch { /* invalid URL — deny below */ }
+    e.preventDefault();
+    writeDebugLog(`[security] Blocked navigation attempt to: ${navUrl}`);
   });
 });
 
@@ -929,6 +985,20 @@ app.whenReady().then(() => {
   loadAiConfig();
   loadDiscordConfig();
   loadLastfmConfig();
+
+  session.defaultSession.setPermissionRequestHandler((webContents, permission, callback, details) => {
+    const urlStr = webContents ? webContents.getURL() : '';
+    if (
+      permission === 'media' &&
+      urlStr.startsWith('app-media:') &&
+      (!details || !Array.isArray(details.mediaTypes) || details.mediaTypes.every(t => t === 'audio'))
+    ) {
+      callback(true);
+      return;
+    }
+    writeDebugLog(`[security] Denied permission "${permission}" for ${urlStr || 'unknown'}`);
+    callback(false);
+  });
 
   // MusicBrainz / Cover Art Archive require a descriptive User-Agent and will
   // reject generic ones. We MUST set it at the network layer rather than as a
@@ -964,7 +1034,7 @@ app.whenReady().then(() => {
 
         // Restrict art extraction to audio files only (same allowlist as streaming)
         const artExt = path.extname(cleanPath).toLowerCase();
-        if (!['.mp3', '.wav', '.m4a', '.flac', '.ogg', '.wma'].includes(artExt)) {
+        if (!HEALTH_AUDIO_EXTS.includes(artExt)) {
           console.warn(`[Art Protocol Blocked] Non-audio file requested: ${cleanPath}`);
           return new Response('Forbidden', { status: 403 });
         }
@@ -974,28 +1044,32 @@ app.whenReady().then(() => {
           return new Response('Not Found', { status: 404 });
         }
 
+        const realArtPath = fs.realpathSync(cleanPath);
+        if (!HEALTH_AUDIO_EXTS.includes(path.extname(realArtPath).toLowerCase()) || !fs.statSync(realArtPath).isFile()) {
+          console.warn(`[Art Protocol Blocked] Invalid resolved art target: ${realArtPath}`);
+          return new Response('Forbidden', { status: 403 });
+        }
+
         try {
           // parseFile is more reliable for different formats
-          const metadata = await musicMetadata.parseFile(cleanPath, { skipCovers: false });
+          const metadata = await musicMetadata.parseFile(realArtPath, { skipCovers: false });
 
           if (metadata.common.picture && metadata.common.picture.length > 0) {
             // Find the best quality picture
             const pic = metadata.common.picture.find(p => p.type === 'Front Cover') || metadata.common.picture[0];
-
-            let mimeType = (pic.format || 'image/jpeg').toLowerCase();
-            if (!mimeType.includes('/')) mimeType = 'image/' + mimeType;
-            if (mimeType === 'image/jpg') mimeType = 'image/jpeg';
+            const mimeType = sanitizeImageMime(pic.format);
 
             return new Response(pic.data, {
               headers: {
                 'Content-Type': mimeType,
                 'Content-Length': pic.data.length.toString(),
-                'Cache-Control': 'public, max-age=86400'
+                'Cache-Control': 'public, max-age=86400',
+                'X-Content-Type-Options': 'nosniff'
               }
             });
           }
         } catch (err) {
-          console.error(`[Art Protocol] Metadata error for ${cleanPath}:`, err);
+          console.error(`[Art Protocol] Metadata error for ${realArtPath}:`, err);
         }
         return new Response('No Art Found', { status: 404 });
       }
@@ -1007,24 +1081,37 @@ app.whenReady().then(() => {
       if (!fs.existsSync(filePath)) {
         return new Response('File not found', { status: 404 });
       }
-      
-      // Restrict access for paths outside the app directory.
-      // Files inside the app directory (like index.html, renderer.js, audio-analysis-worker.js, etc.) are allowed.
-      // Files outside the app directory are strictly limited to valid audio extensions.
-      const normalizedFilePath = path.normalize(filePath).toLowerCase();
-      // Trailing separator so sibling directories that merely share the app
-      // dir's name as a prefix (e.g. "...-DJ-copy") don't pass as "inside".
-      const normalizedAppDir = path.normalize(__dirname).toLowerCase() + path.sep;
 
-      if (!normalizedFilePath.startsWith(normalizedAppDir)) {
-        const ext = path.extname(filePath).toLowerCase();
-        const allowedAudioExts = ['.mp3', '.wav', '.m4a', '.flac', '.ogg', '.wma'];
-        if (!allowedAudioExts.includes(ext)) {
-          console.warn(`[app-media Protocol Blocked] Unauthorized access attempt to non-audio file: ${filePath}`);
+      const realFilePath = fs.realpathSync(filePath);
+      const stat = fs.statSync(realFilePath);
+      if (!stat.isFile()) {
+        return new Response('Forbidden', { status: 403 });
+      }
+
+      // Restrict access for paths outside the app directory.
+      // Files inside the app directory (like index.html, renderer.js, audio-analysis-worker.js, etc.) are allowed,
+      // except .git internals and debug.log files.
+      // Files outside the app directory are strictly limited to valid audio extensions.
+      const realAppDir = fs.realpathSync(__dirname);
+      const isWin = process.platform === 'win32';
+      const cmpFilePath = isWin ? realFilePath.toLowerCase() : realFilePath;
+      const cmpAppDirPrefix = (isWin ? realAppDir.toLowerCase() : realAppDir) + path.sep;
+
+      if (cmpFilePath.startsWith(cmpAppDirPrefix)) {
+        const relPath = path.relative(realAppDir, realFilePath);
+        const relSegments = relPath.split(path.sep);
+        const baseName = path.basename(realFilePath).toLowerCase();
+        if (relSegments.includes('.git') || baseName === 'debug.log' || baseName === 'debug.log.old') {
+          return new Response('Forbidden', { status: 403 });
+        }
+      } else {
+        const ext = path.extname(realFilePath).toLowerCase();
+        if (!HEALTH_AUDIO_EXTS.includes(ext)) {
+          console.warn(`[app-media Protocol Blocked] Unauthorized access attempt to non-audio file: ${realFilePath}`);
           return new Response('Forbidden', { status: 403 });
         }
       }
-      
+
       // Songs often live on a different drive (Windows) or top-level folder
       // (macOS/Linux) than the app, which makes them a different URL origin.
       // Web Audio outputs silence for cross-origin media unless the response
@@ -1034,12 +1121,11 @@ app.whenReady().then(() => {
         ? { 'Access-Control-Allow-Origin': requestOrigin, 'Vary': 'Origin' }
         : {};
 
-      const stat = fs.statSync(filePath);
       const fileSize = stat.size;
       const range = request.headers.get('range');
       
       // Determine content type based on extension
-      const ext = path.extname(filePath).toLowerCase();
+      const ext = path.extname(realFilePath).toLowerCase();
       const mimeTypes = {
         '.html': 'text/html',
         '.css': 'text/css',
@@ -1061,15 +1147,20 @@ app.whenReady().then(() => {
       const contentType = mimeTypes[ext] || 'application/octet-stream';
       
       if (range) {
+        if (fileSize === 0) {
+          return new Response('Range Not Satisfiable', {
+            status: 416,
+            headers: { 'Content-Range': 'bytes */0' }
+          });
+        }
         // Parse Range: e.g. "bytes=32768-" or "bytes=32768-65536"
-        const parts = range.replace(/bytes=/, "").split("-");
-        let start = parseInt(parts[0], 10);
+        const parts = range.replace(/^bytes=/i, "").split("-");
+        const start = parseInt(parts[0], 10);
         let end = parts[1] ? parseInt(parts[1], 10) : fileSize - 1;
 
         // Validate/clamp the range so malformed headers can't crash createReadStream
-        if (isNaN(start)) start = 0;
-        if (isNaN(end) || end >= fileSize) end = fileSize - 1;
-        if (start > end || start >= fileSize) {
+        if (!isNaN(end) && end >= fileSize) end = fileSize - 1;
+        if (isNaN(start) || start < 0 || isNaN(end) || start > end || start >= fileSize) {
           return new Response('Range Not Satisfiable', {
             status: 416,
             headers: { 'Content-Range': `bytes */${fileSize}` }
@@ -1077,7 +1168,7 @@ app.whenReady().then(() => {
         }
         const chunksize = (end - start) + 1;
         
-        const nodeStream = fs.createReadStream(filePath, { start, end });
+        const nodeStream = fs.createReadStream(realFilePath, { start, end });
         const webStream = Readable.toWeb(nodeStream);
         
         return new Response(webStream, {
@@ -1092,7 +1183,7 @@ app.whenReady().then(() => {
           }
         });
       } else {
-        const nodeStream = fs.createReadStream(filePath);
+        const nodeStream = fs.createReadStream(realFilePath);
         const webStream = Readable.toWeb(nodeStream);
         return new Response(webStream, {
           status: 200,
@@ -1158,8 +1249,10 @@ ipcMain.on('from-audio-player', (event, data) => {
 // Safe External Link Launcher
 ipcMain.on('open-external', (event, urlToOpen) => {
   try {
-    if (urlToOpen && (urlToOpen.startsWith('http://') || urlToOpen.startsWith('https://'))) {
-      require('electron').shell.openExternal(urlToOpen);
+    if (!isTrustedSender(event) || typeof urlToOpen !== 'string') return;
+    const parsed = new URL(urlToOpen);
+    if (parsed.protocol === 'https:') {
+      require('electron').shell.openExternal(parsed.toString());
     }
   } catch (err) {
     console.error('Failed to open external URL:', err);
@@ -1185,7 +1278,8 @@ function normalizePath(filePath) {
 }
 
 // Native Directory Picker
-ipcMain.handle('select-folder', async () => {
+ipcMain.handle('select-folder', async (event) => {
+  if (!isTrustedSender(event)) return null;
   const result = await dialog.showOpenDialog(mainWindow, {
     properties: ['openDirectory']
   });
@@ -1372,6 +1466,7 @@ function findNativeTag(metadata, tagId) {
 // Scanning handler
 // Keep the approved-folder list in step with the folders shown in the UI.
 ipcMain.handle('sync-music-folders', (event, folders) => {
+  if (!isTrustedSender(event)) return { allowed: [], rejected: [] };
   if (!Array.isArray(folders) || folders.some(f => typeof f !== 'string')) {
     return { allowed: [], rejected: [] };
   }
@@ -1384,6 +1479,7 @@ ipcMain.handle('sync-music-folders', (event, folders) => {
 
 ipcMain.on('start-scan', async (event, folders) => {
   try {
+    if (!isTrustedSender(event)) return;
     // Validate IPC input: must be an array of path strings
     if (!Array.isArray(folders) || folders.some(f => typeof f !== 'string')) {
       event.sender.send('scan-complete', { total: 0, error: 'Invalid folder list received.' });
@@ -1438,13 +1534,7 @@ ipcMain.on('start-scan', async (event, folders) => {
           let pic = metadata.common.picture.find(p => p.type === 'Front Cover') || metadata.common.picture[0];
 
           if (pic.data && pic.data.length > 100) {
-            // Ensure the format is a valid MIME type (e.g. 'image/jpeg')
-            let mimeType = (pic.format || 'image/jpeg').toLowerCase();
-            if (!mimeType.includes('/')) {
-              mimeType = 'image/' + mimeType;
-            }
-            // Standardise common variations
-            if (mimeType === 'image/jpg') mimeType = 'image/jpeg';
+            const mimeType = sanitizeImageMime(pic.format);
 
             albumArt = `data:${mimeType};base64,${pic.data.toString('base64')}`;
             console.log(`[Scan] Extracted album art for ${normalizedFilePath} (${pic.data.length} bytes)`);
@@ -1501,7 +1591,20 @@ ipcMain.on('start-scan', async (event, folders) => {
 });
 
 // ID3 tag writer (Specifically for MP3s)
-ipcMain.handle('write-tags', async (event, { filePath, bpm, key, albumArtBase64 }) => {
+ipcMain.handle('write-tags', async (event, payload) => {
+  if (!isTrustedSender(event)) {
+    return { success: false, error: 'Unauthorized' };
+  }
+  const { filePath, bpm, key, albumArtBase64 } = payload || {};
+  if (typeof filePath !== 'string' || !filePath) {
+    return { success: false, error: 'Invalid file path.' };
+  }
+  if (albumArtBase64 !== undefined && albumArtBase64 !== null) {
+    if (typeof albumArtBase64 !== 'string' || albumArtBase64.length > 15 * 1024 * 1024) {
+      return { success: false, error: 'Invalid or oversized album art payload.' };
+    }
+  }
+
   let attempts = 4;
   let delay = 250; // ms
   const normalizedFilePath = normalizePath(filePath);
@@ -1515,6 +1618,9 @@ ipcMain.handle('write-tags', async (event, { filePath, bpm, key, albumArtBase64 
       const ext = path.extname(normalizedFilePath).toLowerCase();
       if (ext !== '.mp3') {
         return { success: false, error: 'Only MP3 files support direct ID3 tag writing in this version.' };
+      }
+      if (!fs.existsSync(normalizedFilePath) || !fs.statSync(normalizedFilePath).isFile()) {
+        return { success: false, error: 'File not found.' };
       }
 
       const tags = {};
@@ -1566,8 +1672,6 @@ ipcMain.handle('write-tags', async (event, { filePath, bpm, key, albumArtBase64 
 // bytes between valid MPEG frames are removed, valid frames and trailing tag
 // blocks (ID3v1 / APEv2 / Lyrics3) are preserved byte-for-byte. The original
 // file is always kept as a .bak backup before being replaced.
-
-const HEALTH_AUDIO_EXTS = ['.mp3', '.wav', '.m4a', '.flac', '.ogg', '.wma'];
 
 const MP3_BITRATES = {
   1: { // MPEG1
@@ -1740,17 +1844,24 @@ function checkContainerMagic(buf, ext) {
 }
 
 const MIN_REPAIR_FRAMES = 20; // below this we can't trust the scan enough to rewrite
+const MAX_HEALTH_FILE_BYTES = 256 * 1024 * 1024;
 
 ipcMain.handle('check-file-health', async (event, filePath) => {
   try {
+    if (!isTrustedSender(event)) return { error: 'Unauthorized' };
+    if (typeof filePath !== 'string' || !filePath) return { error: 'Invalid file path.' };
     const normalized = normalizePath(filePath);
     const ext = path.extname(normalized).toLowerCase();
     if (!HEALTH_AUDIO_EXTS.includes(ext)) return { error: 'Not an audio file.' };
     if (!fs.existsSync(normalized)) return { error: 'File not found.' };
 
     const stat = fs.statSync(normalized);
+    if (!stat.isFile()) return { error: 'Not a regular file.' };
     if (stat.size === 0) {
       return { format: ext, scannable: true, healthy: false, repairable: false, issues: ['The file is empty (0 bytes).'] };
+    }
+    if (stat.size > MAX_HEALTH_FILE_BYTES) {
+      return { error: 'File exceeds maximum supported size (256 MB).' };
     }
 
     if (ext !== '.mp3') {
@@ -1804,8 +1915,10 @@ ipcMain.handle('check-file-health', async (event, filePath) => {
 });
 
 ipcMain.handle('repair-file', async (event, filePath) => {
+  if (!isTrustedSender(event)) return { success: false, reason: 'Unauthorized' };
+  if (typeof filePath !== 'string' || !filePath) return { success: false, reason: 'Invalid file path.' };
   const normalized = normalizePath(filePath);
-  const tmpPath = normalized + '.repairtmp';
+  const tmpPath = `${normalized}.${crypto.randomBytes(6).toString('hex')}.repairtmp`;
   try {
     const ext = path.extname(normalized).toLowerCase();
     if (ext !== '.mp3') return { success: false, reason: 'Only MP3 files can be auto-repaired.' };
@@ -1814,6 +1927,11 @@ ipcMain.handle('repair-file', async (event, filePath) => {
       return { success: false, reason: 'This file is not inside one of your music folders.' };
     }
     if (!fs.existsSync(normalized)) return { success: false, reason: 'File not found.' };
+    const stat = fs.statSync(normalized);
+    if (!stat.isFile()) return { success: false, reason: 'Not a regular file.' };
+    if (stat.size > MAX_HEALTH_FILE_BYTES) {
+      return { success: false, reason: 'File exceeds maximum supported size (256 MB).' };
+    }
 
     const buf = await fs.promises.readFile(normalized);
     const report = analyzeMp3Structure(buf);
@@ -1846,7 +1964,7 @@ ipcMain.handle('repair-file', async (event, filePath) => {
       n++;
     }
 
-    await fs.promises.writeFile(tmpPath, rebuilt);
+    await fs.promises.writeFile(tmpPath, rebuilt, { flag: 'wx' });
     await fs.promises.copyFile(normalized, backupPath);
     await fs.promises.rename(tmpPath, normalized);
 
@@ -1960,7 +2078,8 @@ function markdownToLibrary(mdString) {
   return { folders, library };
 }
 
-ipcMain.handle('load-library', async () => {
+ipcMain.handle('load-library', async (event) => {
+  if (!isTrustedSender(event)) return null;
   try {
     if (fs.existsSync(libraryCachePath)) {
       const content = await fs.promises.readFile(libraryCachePath, 'utf8');
@@ -1989,7 +2108,8 @@ ipcMain.handle('load-library', async () => {
 
 // --- Discord Integration IPC Handlers ---
 
-ipcMain.handle('discord-get-status', () => {
+ipcMain.handle('discord-get-status', (event) => {
+  if (!isTrustedSender(event)) return { enabled: false, clientId: '', clientSecret: '', username: '', connected: false };
   return {
     enabled: discordConfig.enabled,
     clientId: discordConfig.clientId,
@@ -2000,11 +2120,13 @@ ipcMain.handle('discord-get-status', () => {
 });
 
 ipcMain.handle('discord-set-config', async (event, config) => {
+  if (!isTrustedSender(event)) return { ok: false, error: 'Unauthorized' };
+  if (!config || typeof config !== 'object') return { ok: false, error: 'Invalid configuration' };
   if (typeof config.enabled === 'boolean') {
     discordConfig.enabled = config.enabled;
   }
   if (typeof config.clientId === 'string') {
-    discordConfig.clientId = config.clientId;
+    discordConfig.clientId = config.clientId.trim();
   }
   if (typeof config.clientSecret === 'string') {
     if (config.clientSecret !== '••••••••' && config.clientSecret !== '') {
@@ -2029,7 +2151,8 @@ ipcMain.handle('discord-set-config', async (event, config) => {
   };
 });
 
-ipcMain.handle('discord-disconnect', async () => {
+ipcMain.handle('discord-disconnect', async (event) => {
+  if (!isTrustedSender(event)) return { ok: false, error: 'Unauthorized' };
   discordConfig.accessToken = '';
   discordConfig.refreshToken = '';
   discordConfig.expiresAt = 0;
@@ -2040,8 +2163,12 @@ ipcMain.handle('discord-disconnect', async () => {
 });
 
 ipcMain.handle('discord-authorize', async (event, config) => {
-  discordConfig.clientId = config.clientId;
-  if (config.clientSecret && config.clientSecret !== '••••••••') {
+  if (!isTrustedSender(event)) return { ok: false, error: 'Unauthorized' };
+  if (!config || typeof config !== 'object') return { ok: false, error: 'Invalid configuration' };
+  if (typeof config.clientId === 'string') {
+    discordConfig.clientId = config.clientId.trim();
+  }
+  if (typeof config.clientSecret === 'string' && config.clientSecret && config.clientSecret !== '••••••••') {
     discordConfig.clientSecret = config.clientSecret;
   }
   if (typeof config.enabled === 'boolean') {
@@ -2073,14 +2200,14 @@ ipcMain.handle('discord-authorize', async (event, config) => {
 
     server = http.createServer(async (req, res) => {
       try {
-        const reqUrl = new URL(req.url, `http://${req.headers.host}`);
+        const reqUrl = new URL(req.url, `http://127.0.0.1:${PORT}`);
 
         if (reqUrl.pathname === '/callback') {
           const code = reqUrl.searchParams.get('code');
           const error = reqUrl.searchParams.get('error');
 
-          if (reqUrl.searchParams.get('state') !== oauthState) {
-            res.writeHead(400, { 'Content-Type': 'text/html' });
+          if (!safeEqualStrings(reqUrl.searchParams.get('state'), oauthState)) {
+            res.writeHead(400, OAUTH_HTML_HEADERS);
             res.end('<h1>Authentication Failed</h1><p>The authorization response did not match this session. Please retry from the app.</p>');
             cleanupServer();
             resolve({ ok: false, error: 'OAuth state mismatch' });
@@ -2088,7 +2215,7 @@ ipcMain.handle('discord-authorize', async (event, config) => {
           }
 
           if (error) {
-            res.writeHead(400, { 'Content-Type': 'text/html' });
+            res.writeHead(400, OAUTH_HTML_HEADERS);
             res.end('<h1>Authentication Failed</h1><p>Error: ' + escapeHtml(error) + '</p>');
             cleanupServer();
             resolve({ ok: false, error: error });
@@ -2136,7 +2263,7 @@ ipcMain.handle('discord-authorize', async (event, config) => {
 
             saveDiscordConfig();
 
-            res.writeHead(200, { 'Content-Type': 'text/html' });
+            res.writeHead(200, OAUTH_HTML_HEADERS);
             res.end(`
               <html>
                 <body style="font-family: sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; background: #0f172a; color: white;">
@@ -2157,7 +2284,7 @@ ipcMain.handle('discord-authorize', async (event, config) => {
               connected: discordClient.connected
             });
           } else {
-            res.writeHead(400, { 'Content-Type': 'text/html' });
+            res.writeHead(400, OAUTH_HTML_HEADERS);
             res.end('<h1>Bad Request</h1><p>Missing authorization code.</p>');
             cleanupServer();
             resolve({ ok: false, error: 'Missing code parameter' });
@@ -2167,7 +2294,7 @@ ipcMain.handle('discord-authorize', async (event, config) => {
           res.end();
         }
       } catch (err) {
-        res.writeHead(500, { 'Content-Type': 'text/html' });
+        res.writeHead(500, OAUTH_HTML_HEADERS);
         res.end('<h1>Authentication Error</h1><p>' + escapeHtml(err.message) + '</p>');
         cleanupServer();
         resolve({ ok: false, error: err.message });
@@ -2186,7 +2313,7 @@ ipcMain.handle('discord-authorize', async (event, config) => {
       // Open browser for authentication
       const scopes = encodeURIComponent('identify rpc rpc.activities.write');
       const redirectUri = encodeURIComponent(`http://localhost:${PORT}/callback`);
-      const authUrl = `https://discord.com/api/oauth2/authorize?client_id=${discordConfig.clientId}&redirect_uri=${redirectUri}&response_type=code&scope=${scopes}&state=${oauthState}`;
+      const authUrl = `https://discord.com/api/oauth2/authorize?client_id=${encodeURIComponent(discordConfig.clientId)}&redirect_uri=${redirectUri}&response_type=code&scope=${scopes}&state=${oauthState}`;
 
       require('electron').shell.openExternal(authUrl);
 
@@ -2202,7 +2329,8 @@ ipcMain.handle('discord-authorize', async (event, config) => {
 
 // --- Last.fm IPC Handlers ---
 
-ipcMain.handle('lastfm-get-status', () => {
+ipcMain.handle('lastfm-get-status', (event) => {
+  if (!isTrustedSender(event)) return { enabled: false, apiKey: '', apiSecret: '', sessionKey: '', username: '' };
   return {
     enabled: lastfmConfig.enabled,
     apiKey: lastfmConfig.apiKey,
@@ -2213,6 +2341,8 @@ ipcMain.handle('lastfm-get-status', () => {
 });
 
 ipcMain.handle('lastfm-set-config', async (event, config) => {
+  if (!isTrustedSender(event)) return { ok: false, error: 'Unauthorized' };
+  if (!config || typeof config !== 'object') return { ok: false, error: 'Invalid configuration' };
   if (typeof config.enabled === 'boolean') lastfmConfig.enabled = config.enabled;
   if (typeof config.apiKey === 'string') lastfmConfig.apiKey = config.apiKey.trim();
   if (typeof config.apiSecret === 'string' && config.apiSecret !== '••••••••') {
@@ -2229,7 +2359,8 @@ ipcMain.handle('lastfm-set-config', async (event, config) => {
   };
 });
 
-ipcMain.handle('lastfm-disconnect', () => {
+ipcMain.handle('lastfm-disconnect', (event) => {
+  if (!isTrustedSender(event)) return { ok: false, error: 'Unauthorized' };
   lastfmConfig.sessionKey = '';
   lastfmConfig.username = '';
   saveLastfmConfig();
@@ -2237,6 +2368,8 @@ ipcMain.handle('lastfm-disconnect', () => {
 });
 
 ipcMain.handle('lastfm-authorize', async (event, config) => {
+  if (!isTrustedSender(event)) return { ok: false, error: 'Unauthorized' };
+  if (!config || typeof config !== 'object') return { ok: false, error: 'Invalid configuration' };
   if (typeof config.apiKey === 'string') lastfmConfig.apiKey = config.apiKey.trim();
   if (typeof config.apiSecret === 'string' && config.apiSecret !== '••••••••') {
     lastfmConfig.apiSecret = config.apiSecret.trim();
@@ -2266,14 +2399,14 @@ ipcMain.handle('lastfm-authorize', async (event, config) => {
 
     server = http.createServer(async (req, res) => {
       try {
-        const reqUrl = new URL(req.url, `http://${req.headers.host}`);
+        const reqUrl = new URL(req.url, `http://127.0.0.1:${PORT}`);
 
         if (reqUrl.pathname === '/callback') {
           const token = reqUrl.searchParams.get('token');
           const error = reqUrl.searchParams.get('error');
 
-          if (reqUrl.searchParams.get('state') !== oauthState) {
-            res.writeHead(400, { 'Content-Type': 'text/html' });
+          if (!safeEqualStrings(reqUrl.searchParams.get('state'), oauthState)) {
+            res.writeHead(400, OAUTH_HTML_HEADERS);
             res.end('<h1>Authentication Failed</h1><p>The authorization response did not match this session. Please retry from the app.</p>');
             cleanupServer();
             resolve({ ok: false, error: 'Auth state mismatch' });
@@ -2281,7 +2414,7 @@ ipcMain.handle('lastfm-authorize', async (event, config) => {
           }
 
           if (error || !token) {
-            res.writeHead(400, { 'Content-Type': 'text/html' });
+            res.writeHead(400, OAUTH_HTML_HEADERS);
             res.end('<h1>Authentication Failed</h1><p>Error: ' + escapeHtml(error || 'Missing token') + '</p>');
             cleanupServer();
             resolve({ ok: false, error: error || 'Missing token' });
@@ -2299,7 +2432,7 @@ ipcMain.handle('lastfm-authorize', async (event, config) => {
           lastfmConfig.username = sessionData.session.name;
           saveLastfmConfig();
 
-          res.writeHead(200, { 'Content-Type': 'text/html' });
+          res.writeHead(200, OAUTH_HTML_HEADERS);
           res.end(`
             <html>
               <body style="font-family: sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; background: #0f172a; color: white;">
@@ -2315,7 +2448,7 @@ ipcMain.handle('lastfm-authorize', async (event, config) => {
           res.writeHead(404); res.end();
         }
       } catch (err) {
-        res.writeHead(500, { 'Content-Type': 'text/html' });
+        res.writeHead(500, OAUTH_HTML_HEADERS);
         res.end('<h1>Error</h1><p>' + escapeHtml(err.message) + '</p>');
         cleanupServer();
         resolve({ ok: false, error: err.message });
@@ -2332,7 +2465,7 @@ ipcMain.handle('lastfm-authorize', async (event, config) => {
     server.listen(PORT, '127.0.0.1', () => {
       writeDebugLog(`[lastfm] OAuth callback server listening on 127.0.0.1:${PORT}`);
       const callbackUrl = encodeURIComponent(`http://localhost:${PORT}/callback?state=${oauthState}`);
-      const authUrl = `https://www.last.fm/api/auth/?api_key=${lastfmConfig.apiKey}&cb=${callbackUrl}`;
+      const authUrl = `https://www.last.fm/api/auth/?api_key=${encodeURIComponent(lastfmConfig.apiKey)}&cb=${callbackUrl}`;
       require('electron').shell.openExternal(authUrl);
 
       // An abandoned flow must not leave the port listening forever
