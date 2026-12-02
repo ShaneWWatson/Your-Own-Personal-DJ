@@ -55,7 +55,7 @@ Your Own Personal DJ is designed to keep your project files clean and adhere to 
 
 ## Disk Space & Resource Footprint
 
-- **Packaged Standalone Executable**: roughly **1 GB** on disk. About 250 MB is Electron, the Node.js runtime and the app; most of the rest is `node-llama-cpp`'s prebuilt GPU back-ends (CUDA and Vulkan) for the optional local Lyric Mood AI, which are shipped unpacked so the model can run on NVIDIA/AMD GPUs.
+- **Packaged Standalone Executable**: roughly **600 MB** on disk. About 250 MB is Electron, the Node.js runtime and the app; most of the rest is `node-llama-cpp`'s prebuilt CPU and Vulkan back-ends for the optional local Lyric Mood AI. The CUDA back-ends (~500 MB) are left out of builds: on NVIDIA cards the local AI uses Vulkan instead, and falls back to the CPU when no GPU back-end fits.
 - **Audio Analysis Engine**: Essentia.js ships **bundled** inside the application's `node_modules` (a few MB of WebAssembly). The core BPM/key/mood analysis has **no large model to download** and no network dependency.
 - **Lyric Mood AI Model (optional)**: Only if you enable the Lyric Mood AI with the *local* provider, a small language model (a one-time ~1 GB download) is fetched into the app-data `models/` folder. With the feature off (the default), or when using the Anthropic provider instead, nothing is downloaded.
 - **Database (IndexedDB)**: Typically a few MB (scales with the size of your music catalog and embedded album art; holds paths, titles, genres, BPM, key, mood, beat offsets, and play history).
@@ -124,6 +124,7 @@ YourOwnPersonalDJ/
 ├── audio.html                  # Isolated audio playback engine window
 ├── audio-renderer.js           # Playback engine: normalization, crossfades, cold-ending handoffs
 ├── media-url.js                # Builds/parses app-media:// URLs (shared by main and both renderers)
+├── folder-access.js            # Approved music folders; guards tag writing and MP3 repair
 ├── test/                       # Unit tests (node:test) — run with `npm test`
 ├── docs/MIGRATION_NOTES.md     # Historical notes on the Gemma → Essentia.js migration
 ├── icon.icns                   # macOS app icon (generated from icon.png)
@@ -150,7 +151,8 @@ YourOwnPersonalDJ/
   ```
 - **Continuous integration**: Every push to `main` and every pull request runs lint, unit tests, and `npm audit` on GitHub Actions (`.github/workflows/ci.yml`).
 - **Native AI back-end**: `node-llama-cpp` is loaded with `build: 'never'`, so only its prebuilt binaries are used and nothing is compiled from source at runtime.
-- **Packaging hygiene**: The build scripts pass `--ignore` patterns so development-only files (`.github/`, `docs/`, `test/`, lint config, `debug.log`, `.bak` backups) are never packed into the app.
+- **Packaging hygiene**: The build scripts pass `--ignore` patterns so development-only files (`.github/`, `docs/`, `test/`, lint config, `debug.log`, `.bak` backups) and the large CUDA back-ends are never packed into the app.
+- **File-write safety**: Tag writing and MP3 repair only touch files inside the music folders you added (`folder-access.js`). The approved list is kept in `approved-folders.json` in the app-data folder.
 - **Security posture**: Renderer windows run with `contextIsolation`, `sandbox`, and `nodeIntegration: false`. All renderer↔main communication crosses an explicitly-enumerated `contextBridge` API. Windows cannot open popups or navigate away from app pages. Custom-protocol file access is restricted by an audio-extension allowlist outside the app directory. Integration secrets are encrypted at rest via `safeStorage`, and the Discord/Last.fm authorization callback servers bind to `127.0.0.1` only, carry a per-attempt `state` token, and shut down automatically if the flow is abandoned.
 - **Documentation style**: Source files carry `@file` headers with license notices; significant functions are documented with JSDoc (`@param`/`@returns`).
 

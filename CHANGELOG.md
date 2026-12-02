@@ -6,6 +6,26 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Security
+- Tag writing and MP3 repair now only modify files inside the music folders you added.
+  Folders saved by earlier versions are approved automatically the first time this version starts.
+- Hardening from the maintainer's local edits:
+  - Privileged IPC handlers only answer the app's own pages.
+  - The app can no longer embed webviews, and navigation is limited to its two pages.
+  - Only audio-capture permission is granted.
+  - `app-media://` resolves symlinks before its checks and refuses `.git` and `debug.log`.
+  - Range requests are parsed more strictly.
+  - Album-art MIME types are allowlisted, with `nosniff`.
+  - OAuth callbacks compare `state` in constant time and send a strict CSP.
+  - Config files are written owner-only (macOS).
+  - Discord IPC caps packet size and no longer reconnects on errors after connecting.
+  - Album-art and file-health inputs are size-capped.
+  - External links must be `https:`.
+
+### Changed
+- Packaged builds leave out node-llama-cpp's CUDA back-ends, cutting the app from about 1 GB to
+  about 600 MB. The optional local Lyric Mood AI uses Vulkan or the CPU instead.
+
 ## [2.1.0] - 2026-12-02
 
 ### Security

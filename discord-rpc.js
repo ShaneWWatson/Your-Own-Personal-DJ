@@ -11,6 +11,8 @@
 const net = require('net');
 const crypto = require('crypto');
 
+const MAX_IPC_PAYLOAD = 1024 * 1024;
+
 class DiscordIPCClient {
   constructor(options = {}) {
     this.socket = null;
@@ -57,7 +59,16 @@ class DiscordIPCClient {
         
         const socket = net.createConnection(pipePath);
 
+        const onConnectError = () => {
+          socket.destroy();
+          pathId++;
+          tryConnect();
+        };
+
+        socket.once('error', onConnectError);
+
         socket.on('connect', () => {
+          socket.removeListener('error', onConnectError);
           this.logger(`[discord-rpc] Connected to ${pipePath}. Sending handshake...`);
           this.socket = socket;
           this.connected = true;
@@ -89,12 +100,6 @@ class DiscordIPCClient {
               this.disconnect();
               reject(err);
             });
-        });
-
-        socket.on('error', () => {
-          socket.destroy();
-          pathId++;
-          tryConnect();
         });
       };
 
@@ -156,6 +161,11 @@ class DiscordIPCClient {
           if (data.length < 8) return;
           // Bytes 0-3 hold the opcode (unused here); bytes 4-7 hold the payload length.
           const len = data.readUInt32LE(4);
+          if (len > MAX_IPC_PAYLOAD) {
+            cleanup();
+            reject(new Error('IPC packet exceeds maximum allowed size'));
+            return;
+          }
           if (data.length < 8 + len) return; // Wait for full packet
 
           const payloadStr = data.toString('utf8', 8, 8 + len);
@@ -201,6 +211,11 @@ class DiscordIPCClient {
           if (data.length < 8) return;
           // Bytes 0-3 hold the opcode (unused here); bytes 4-7 hold the payload length.
           const len = data.readUInt32LE(4);
+          if (len > MAX_IPC_PAYLOAD) {
+            cleanup();
+            reject(new Error('IPC packet exceeds maximum allowed size'));
+            return;
+          }
           if (data.length < 8 + len) return;
 
           const payloadStr = data.toString('utf8', 8, 8 + len);

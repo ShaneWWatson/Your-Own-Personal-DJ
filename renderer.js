@@ -526,6 +526,14 @@ window.addEventListener('load', async () => {
     }
   }
 
+  // Tell the main process which folders are in use, so tag writing and
+  // repair stay limited to them (see folder-access.js).
+  try {
+    await window.api.syncMusicFolders(state.folders);
+  } catch (err) {
+    console.error('Failed to sync music folders:', err);
+  }
+
   // Restore play history so cooldowns survive close/reopen
   try {
     const savedHistory = await dbLoadHistory();
@@ -818,6 +826,7 @@ function renderFoldersList() {
       renderFoldersList();
       
       await dbRemoveFolder(normalizePath(folder));
+      window.api.syncMusicFolders(state.folders).catch(() => {});
       checkScanButtonState();
       logConsole(`Removed directory: ${folder}`, 'system');
     });
@@ -1074,6 +1083,8 @@ function detectColdEnding(samples, sampleRate) {
  * Validate stored album art. Catches missing art, stub-length data URLs, and
  * corrupt base64 whose decoded bytes are not a real image (JPEG/PNG/GIF/WebP/BMP).
  */
+const MBID_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 function isAlbumArtValid(art) {
   if (!art) return false;
   const s = String(art);
@@ -1147,6 +1158,7 @@ async function fetchArtFromMusicBrainz(track) {
   if (recordings.length === 0 || !recordings[0].releases || recordings[0].releases.length === 0) return null;
 
   const releaseId = recordings[0].releases[0].id;
+  if (!MBID_UUID_RE.test(releaseId)) return null;
   const imgResp = await fetch(`https://coverartarchive.org/release/${releaseId}/front-250`);
   if (!imgResp.ok) return null;
 
@@ -3388,7 +3400,7 @@ async function enrichMetadata(artist, title) {
     
     // Attempt Cover Art Archive fetch if no embedded cover art
     if (state.currentTrack && state.currentTrack.artist === artist && state.currentTrack.title === title) {
-      if (!state.currentTrack.albumArt && releases.length > 0 && releases[0].id) {
+      if (!state.currentTrack.albumArt && releases.length > 0 && releases[0].id && MBID_UUID_RE.test(releases[0].id)) {
         const releaseId = releases[0].id;
         const caaUrl = `https://coverartarchive.org/release/${releaseId}/front-250`;
 
@@ -3401,7 +3413,7 @@ async function enrichMetadata(artist, title) {
               reader.onloadend = () => resolve(reader.result);
               reader.readAsDataURL(blob);
             });
-            if (dataUrl && dataUrl.length > 500) {
+            if (isAlbumArtValid(dataUrl)) {
               state.currentTrack.albumArt = dataUrl;
               albumArt.src = dataUrl;
 
