@@ -1,5 +1,9 @@
 # Your Own Personal DJ
 
+[![CI](https://github.com/ShaneWWatson/Your-Own-Personal-DJ/actions/workflows/ci.yml/badge.svg)](https://github.com/ShaneWWatson/Your-Own-Personal-DJ/actions/workflows/ci.yml)
+[![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-blue.svg)](LICENSE)
+![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20macOS-lightgrey)
+
 Your Own Personal DJ is a premium desktop audio player built on Electron and the Web Audio API. It scans your local music folders, uses a locally running **Essentia.js** audio-analysis engine to measure each track's BPM, musical key, and mood directly from the audio signal, and acts as a virtual DJ by creating seamless, beatmatched transitions between songs in real time.
 
 > [!WARNING]
@@ -123,7 +127,11 @@ YourOwnPersonalDJ/
 ├── test/                       # Unit tests (node:test) — run with `npm test`
 ├── docs/MIGRATION_NOTES.md     # Historical notes on the Gemma → Essentia.js migration
 ├── icon.icns                   # macOS app icon (generated from icon.png)
-├── .github/workflows/          # CI: Dependabot + "Build macOS app" workflow
+├── .github/workflows/          # CI (lint, tests, npm audit) + "Build macOS app" workflow
+├── .github/dependabot.yml      # Weekly npm / monthly Actions update PRs
+├── CHANGELOG.md                # Release history (Keep a Changelog format)
+├── CONTRIBUTING.md             # How to set up, test, and open a pull request
+├── SECURITY.md                 # Supported versions and private vulnerability reporting
 ├── debug.log                   # (Auto-generated at runtime) Troubleshooting log, rotates at 5 MB
 └── dist/                       # (Auto-generated on build) Packaged builds: win/ and mac/
 ```
@@ -140,9 +148,31 @@ YourOwnPersonalDJ/
   ```bash
   npm test
   ```
+- **Continuous integration**: Every push to `main` and every pull request runs lint, unit tests, and `npm audit` on GitHub Actions (`.github/workflows/ci.yml`).
+- **Native AI back-end**: `node-llama-cpp` is loaded with `build: 'never'`, so only its prebuilt binaries are used and nothing is compiled from source at runtime.
 - **Packaging hygiene**: The build scripts pass `--ignore` patterns so development-only files (`.github/`, `docs/`, `test/`, lint config, `debug.log`, `.bak` backups) are never packed into the app.
 - **Security posture**: Renderer windows run with `contextIsolation`, `sandbox`, and `nodeIntegration: false`. All renderer↔main communication crosses an explicitly-enumerated `contextBridge` API. Windows cannot open popups or navigate away from app pages. Custom-protocol file access is restricted by an audio-extension allowlist outside the app directory. Integration secrets are encrypted at rest via `safeStorage`, and the Discord/Last.fm authorization callback servers bind to `127.0.0.1` only, carry a per-attempt `state` token, and shut down automatically if the flow is abandoned.
 - **Documentation style**: Source files carry `@file` headers with license notices; significant functions are documented with JSDoc (`@param`/`@returns`).
+
+---
+
+## Troubleshooting
+
+- **Songs show up but play silently**: Check `debug.log` for `[audio-engine:…]` lines. Songs on a different drive than the app (or in OneDrive) are supported, but cloud-only OneDrive files must finish downloading first. Right-click the music folder → **Always keep on this device**.
+- **Where is `debug.log`?**
+  - Windows (packaged): next to `Your Own Personal DJ.exe`.
+  - macOS (packaged): `~/Library/Application Support/YourOwnPersonalDJ/`.
+  - Development (`npm start`): the project folder.
+- **Library or settings look wrong after an upgrade**: App data lives in `%LOCALAPPDATA%\YourOwnPersonalDJ` (Windows) or `~/Library/Application Support/YourOwnPersonalDJ` (macOS). Closing the app and renaming that folder gives a clean start.
+
+---
+
+## Contributing, Security & Changes
+
+- [CONTRIBUTING.md](CONTRIBUTING.md): setup, checks, and pull request flow.
+- [SECURITY.md](SECURITY.md): how to report a vulnerability privately.
+- [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md): community expectations.
+- [CHANGELOG.md](CHANGELOG.md): what changed in each release.
 
 ---
 

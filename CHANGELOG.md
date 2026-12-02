@@ -1,0 +1,78 @@
+# Changelog
+
+All notable changes to this project are documented here.
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and the project uses [Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+## [2.1.0] - 2026-12-02
+
+### Security
+- Electron upgraded from 42.11 to **45.6** (latest stable).
+- music-metadata upgraded from 11.16 to **13.0**, and @anthropic-ai/sdk from 0.104 to **1.16**.
+- `npm audit` now reports **0 vulnerabilities**. `tar` is forced to the patched 8.x line, and
+  node-llama-cpp is told to use only its prebuilt binaries (`build: 'never'`), so the
+  llama.cpp source-build toolchain that uses `tar` never runs inside the app.
+
+### Fixed
+- BPM was never written to MP3 tags: node-id3 ignores the `BPM` key, which must be `bpm`.
+  Key tags were unaffected.
+
+### Changed
+- Lyric Mood AI cloud models updated to Claude Haiku 5.5 (default), Sonnet 5.5, and Opus 5.5.
+  A saved older model choice falls back to Haiku 5.5 automatically.
+- Dependabot now runs weekly with minor/patch updates grouped into one PR, and also keeps
+  GitHub Actions up to date.
+
+### Added
+- A CI workflow that runs lint, unit tests, and a production `npm audit` on every push and PR.
+- CONTRIBUTING, CODE_OF_CONDUCT, this CHANGELOG, a fuller SECURITY policy, and issue and PR templates.
+
+## [2.0.1] - 2026-12-02
+
+### Fixed
+- The macOS build opened to "File not found". The `app-media://` handler now handles
+  POSIX paths. The new shared `media-url.js` builds and parses these URLs on every platform.
+- Songs on a different drive from the app (for example OneDrive on `C:` with the app on `D:`)
+  played silently. Both audio decks now request CORS, and the protocol handler answers it.
+- Files with `#`, `?` or `%` in their names now play.
+- Album art embedded in the file now loads.
+- The Intel macOS CI job moved off the retired `macos-13` runner.
+
+### Security
+- Electron 42.4 → 42.11.18, music-metadata 11.13 → 11.16.1, and node-llama-cpp 3.18 → 3.22.4.
+- Build scripts exclude dev-only files (`debug.log`, `.bak` backups, `.github/`, `docs/`, `test/`) from packages.
+- A warning is logged when OS encryption is unavailable and a secret must be stored in plaintext.
+
+### Added
+- Unit tests (`npm test`). Lint now covers every JavaScript file.
+- The hidden audio engine's console is copied to `debug.log` to help diagnose silent playback.
+
+## [2.0.0] - 2026-07-12
+
+### Added
+- macOS support, plus a GitHub Actions workflow that builds Apple Silicon and Intel apps.
+- Discord Rich Presence and Last.fm scrobbling (optional).
+- Optional Lyric Mood AI, using a local Qwen model or the Anthropic API.
+- Crisis-aware custom mood prompts.
+- A distinct "Uplifting" mood.
+- MP3 damage detection and safe repair, which keeps the original as a `.bak` backup.
+
+### Changed
+- BPM, key, and mood analysis moved from an LLM guessing from metadata to real audio analysis
+  with Essentia.js. The license changed from MIT to AGPL-3.0 to match Essentia.js.
+  See [docs/MIGRATION_NOTES.md](docs/MIGRATION_NOTES.md).
+
+### Security
+- Secrets are encrypted at rest with `safeStorage`.
+- Sign-in callback servers listen on loopback only and check a `state` value.
+- Windows are sandboxed and cannot open pop-ups or navigate away from the app.
+
+## [1.1.0] - 2026-05-23
+- Early public releases.
+
+[Unreleased]: https://github.com/ShaneWWatson/Your-Own-Personal-DJ/compare/main...HEAD
+[2.1.0]: https://github.com/ShaneWWatson/Your-Own-Personal-DJ/compare/5cdcf26...main
+[2.0.1]: https://github.com/ShaneWWatson/Your-Own-Personal-DJ/compare/04914c4...5cdcf26
+[2.0.0]: https://github.com/ShaneWWatson/Your-Own-Personal-DJ/commits/04914c4

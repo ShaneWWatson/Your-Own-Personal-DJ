@@ -160,10 +160,11 @@ function revealSecret(value) {
 
 const AI_CONFIG_PATH = path.join(dbDir, 'ai-config.json');
 const AI_MODELS_DIR = path.join(dbDir, 'models');
-const AI_ALLOWED_MODELS = ['claude-opus-4-8', 'claude-sonnet-4-6', 'claude-haiku-4-5'];
+// Saved configs naming an older model fall back to the default on load.
+const AI_ALLOWED_MODELS = ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'];
 // Haiku is the default: lyric-fit judgment is a simple yes/no classification,
 // and Haiku handles it well at a fraction of the Opus/Sonnet price.
-const AI_DEFAULT_MODEL = 'claude-haiku-4-5';
+const AI_DEFAULT_MODEL = 'claude-haiku-5-5';
 const AI_PROVIDERS = ['local', 'anthropic'];
 const AI_MAX_TRACKS_PER_RUN = 200;  // hard cap per analyze invocation
 
@@ -592,7 +593,10 @@ function getLocalLlama() {
       const modelPath = findLocalModelFile();
       if (!modelPath) throw new Error('local model not downloaded');
       const nlc = await import('node-llama-cpp');
-      const llama = await nlc.getLlama();
+      // build: "never" — use only the prebuilt llama.cpp binaries that ship with
+      // node-llama-cpp. A packaged app cannot compile from source anyway, and
+      // skipping it keeps the build toolchain (cmake-js / tar) out of runtime.
+      const llama = await nlc.getLlama({ build: 'never' });
       const model = await llama.loadModel({ modelPath });
       writeDebugLog(`[lyric-ai] local model loaded (${path.basename(modelPath)})`);
       return { nlc, llama, model };
@@ -1486,7 +1490,7 @@ ipcMain.handle('write-tags', async (event, { filePath, bpm, key, albumArtBase64 
 
       const tags = {};
       if (bpm !== undefined && bpm !== null) {
-        tags.BPM = bpm.toString();
+        tags.bpm = bpm.toString(); // node-id3 alias for TBPM ('BPM' is silently ignored)
       }
       if (key) {
         tags.initialKey = key;
