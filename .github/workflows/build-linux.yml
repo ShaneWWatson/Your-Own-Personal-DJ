@@ -1,0 +1,53 @@
+# Builds the Linux version of Your Own Personal DJ on GitHub's Ubuntu runners.
+#
+# How to use: GitHub → Actions → "Build Linux app" → Run workflow, then
+# download the artifact. It contains:
+#   - your-own-personal-dj_<version>_amd64.deb  (Debian / Ubuntu / Mint / Pop!_OS)
+#       install with: sudo apt install ./your-own-personal-dj_<version>_amd64.deb
+#   - YourOwnPersonalDJ-linux-x64.tar.gz        (any x64 distro; unpack and run
+#       ./your-own-personal-dj — see README "Linux" for the sandbox note)
+name: Build Linux app
+
+on:
+  workflow_dispatch:
+  # Also build automatically when a pull request changes packaging, so a
+  # broken Linux build is caught before merge.
+  pull_request:
+    paths:
+      - package.json
+      - package-lock.json
+      - scripts/**
+      - .github/workflows/build-linux.yml
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        # Must run on Linux so node-llama-cpp installs its Linux binaries.
+        run: npm ci
+
+      - name: Package the app
+        run: npm run build:linux
+
+      - name: Build the .deb installer
+        run: npm run package:deb
+
+      - name: Make the portable .tar.gz
+        run: tar -C dist/linux -czf dist/linux/YourOwnPersonalDJ-linux-x64.tar.gz "Your Own Personal DJ-linux-x64"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: YourOwnPersonalDJ-linux-x64
+          path: |
+            dist/linux/*.deb
+            dist/linux/YourOwnPersonalDJ-linux-x64.tar.gz

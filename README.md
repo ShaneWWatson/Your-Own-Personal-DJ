@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/ShaneWWatson/Your-Own-Personal-DJ/actions/workflows/ci.yml/badge.svg)](https://github.com/ShaneWWatson/Your-Own-Personal-DJ/actions/workflows/ci.yml)
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-blue.svg)](LICENSE)
-![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20macOS-lightgrey)
+![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)
 
 Your Own Personal DJ is a premium desktop audio player built on Electron and the Web Audio API. It scans your local music folders, uses a locally running **Essentia.js** audio-analysis engine to measure each track's BPM, musical key, and mood directly from the audio signal, and acts as a virtual DJ by creating seamless, beatmatched transitions between songs in real time.
 
@@ -86,7 +86,7 @@ Your Own Personal DJ is designed to keep your project files clean and adhere to 
 
 ### Packaging & Compiling
 
-The Windows and macOS versions build from the same codebase and land in separate output folders (`dist/win/` and `dist/mac/`), so both can exist side by side.
+The Windows, macOS and Linux versions build from the same codebase and land in separate output folders (`dist/win/`, `dist/mac/` and `dist/linux/`), so they can exist side by side.
 
 **Windows** — bundle a standalone desktop executable (`Your Own Personal DJ.exe`):
 
@@ -102,6 +102,17 @@ The packaged product will be compiled under `dist/win/Your Own Personal DJ-win32
 
 > [!NOTE]
 > The macOS build is ad-hoc signed, not notarized through an Apple Developer account. On first launch, right-click the app → **Open** (or run `xattr -dr com.apple.quarantine "Your Own Personal DJ.app"`), and macOS will remember the choice.
+
+**Linux (x64)** — build on a Linux machine, or run the **Build Linux app** workflow on GitHub (Actions tab → Build Linux app → Run workflow) to get both files below as a downloadable artifact.
+
+```bash
+npm run build:linux     # dist/linux/Your Own Personal DJ-linux-x64/
+npm run package:deb     # dist/linux/your-own-personal-dj_<version>_amd64.deb (needs dpkg-deb)
+```
+
+- **Debian / Ubuntu / Mint / Pop!_OS**: `sudo apt install ./your-own-personal-dj_<version>_amd64.deb`. It adds a menu entry and an `your-own-personal-dj` command, and sets up Chromium's sandbox helper.
+- **Other distros**: unpack `YourOwnPersonalDJ-linux-x64.tar.gz` and run `./your-own-personal-dj`. If it exits with a "SUID sandbox helper" error, run once:
+  `sudo chown root:root chrome-sandbox && sudo chmod 4755 chrome-sandbox` inside the unpacked folder.
 
 ---
 
@@ -128,7 +139,8 @@ YourOwnPersonalDJ/
 ├── test/                       # Unit tests (node:test) — run with `npm test`
 ├── docs/MIGRATION_NOTES.md     # Historical notes on the Gemma → Essentia.js migration
 ├── icon.icns                   # macOS app icon (generated from icon.png)
-├── .github/workflows/          # CI (lint, tests, npm audit) + "Build macOS app" workflow
+├── .github/workflows/          # CI (lint, tests, npm audit) + "Build macOS app" / "Build Linux app" workflows
+├── scripts/make-deb.sh         # Wraps the Linux build into a .deb installer (dpkg-deb)
 ├── .github/dependabot.yml      # Weekly npm / monthly Actions update PRs
 ├── CHANGELOG.md                # Release history (Keep a Changelog format)
 ├── CONTRIBUTING.md             # How to set up, test, and open a pull request
@@ -164,8 +176,9 @@ YourOwnPersonalDJ/
 - **Where is `debug.log`?**
   - Windows (packaged): next to `Your Own Personal DJ.exe`.
   - macOS (packaged): `~/Library/Application Support/YourOwnPersonalDJ/`.
+  - Linux (packaged): `~/.config/YourOwnPersonalDJ/`.
   - Development (`npm start`): the project folder.
-- **Library or settings look wrong after an upgrade**: App data lives in `%LOCALAPPDATA%\YourOwnPersonalDJ` (Windows) or `~/Library/Application Support/YourOwnPersonalDJ` (macOS). Closing the app and renaming that folder gives a clean start.
+- **Library or settings look wrong after an upgrade**: App data lives in `%LOCALAPPDATA%\YourOwnPersonalDJ` (Windows) `~/Library/Application Support/YourOwnPersonalDJ` (macOS), or `~/.config/YourOwnPersonalDJ` (Linux). Closing the app and renaming that folder gives a clean start.
 
 ---
 
