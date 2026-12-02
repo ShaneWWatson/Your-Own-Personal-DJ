@@ -6,6 +6,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- Linux (x64) build: `npm run build:linux`, a `.deb` installer via `npm run package:deb`, and a
+  **Build Linux app** GitHub Actions workflow that produces the `.deb` and a portable `.tar.gz`.
+
 ### Security
 - Tag writing and MP3 repair now only modify files inside the music folders you added.
   Folders saved by earlier versions are approved automatically the first time this version starts.
