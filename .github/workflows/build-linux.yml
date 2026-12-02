@@ -10,6 +10,14 @@ name: Build Linux app
 
 on:
   workflow_dispatch:
+  # Also build automatically when a pull request changes packaging, so a
+  # broken Linux build is caught before merge.
+  pull_request:
+    paths:
+      - package.json
+      - package-lock.json
+      - scripts/**
+      - .github/workflows/build-linux.yml
 
 permissions:
   contents: read
