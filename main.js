@@ -849,6 +849,14 @@ function createAudioWindow() {
 
   const audioURL = url.pathToFileURL(path.join(__dirname, 'audio.html')).toString().replace('file:', 'app-media:');
   audioWindow.loadURL(audioURL);
+
+  // The audio window is hidden, so its console is otherwise invisible. Copy
+  // its messages into debug.log: Chromium reports silent-playback causes
+  // (e.g. "MediaElementAudioSource outputs zeroes due to CORS") only here.
+  audioWindow.webContents.on('console-message', (...args) => {
+    const details = args[0] && typeof args[0].message === 'string' ? args[0] : { level: args[1], message: args[2] };
+    writeDebugLog(`[audio-engine:${details.level}] ${details.message}`);
+  });
 }
 
 function createWindow() {
