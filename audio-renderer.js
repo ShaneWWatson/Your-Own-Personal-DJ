@@ -105,18 +105,7 @@ function sendEvent(event, data = {}) {
     window.api.sendFromAudio({ event, data });
 }
 
-/**
- * Build an app-media:// URL for an absolute file path on any platform.
- * Windows:      C:\Music\a.mp3  → app-media:///C:/Music/a.mp3
- * macOS/Linux:  /Users/me/a.mp3 → app-media:///Users/me/a.mp3
- * (Kept in sync with the copy in renderer.js.)
- * @param {string} filePath - Absolute path of the media file.
- * @returns {string}
- */
-function mediaUrlForPath(filePath) {
-    const forward = filePath.replace(/\\/g, '/');
-    return 'app-media://' + (forward.startsWith('/') ? '' : '/') + forward;
-}
+// mediaUrlForPath() and artUrlForPath() come from media-url.js (loaded first).
 
 // Media Event Handlers
 const onTimeUpdate = (e) => {

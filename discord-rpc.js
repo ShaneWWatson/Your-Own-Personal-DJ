@@ -154,7 +154,7 @@ class DiscordIPCClient {
       const onData = (data) => {
         try {
           if (data.length < 8) return;
-          const op = data.readUInt32LE(0);
+          // Bytes 0-3 hold the opcode (unused here); bytes 4-7 hold the payload length.
           const len = data.readUInt32LE(4);
           if (data.length < 8 + len) return; // Wait for full packet
 
@@ -199,7 +199,7 @@ class DiscordIPCClient {
       const onData = (data) => {
         try {
           if (data.length < 8) return;
-          const op = data.readUInt32LE(0);
+          // Bytes 0-3 hold the opcode (unused here); bytes 4-7 hold the payload length.
           const len = data.readUInt32LE(4);
           if (data.length < 8 + len) return;
 

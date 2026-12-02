@@ -2420,7 +2420,7 @@ function getSonicProfile(track) {
 
 // --- Custom-mood routing: genre (sonic) vs. feeling (lyrical) ---
 // A custom prompt like "trance" or "metal" names a SOUND, not a lyrical theme.
-// Judging it by lyrics (Gemma/Claude) is meaningless — a metal track with
+// Judging it by lyrics (Qwen/Claude) is meaningless — a metal track with
 // hypnotic lyrics would "fit" trance. So when a custom prompt names a genre, we
 // gate on the track's Sonic Profile instead, and skip the lyric judge entirely.
 // Each genre maps to the Sonic Profile(s) that embody it (mirroring the
@@ -3253,7 +3253,7 @@ function updateNowPlayingUI() {
   } else {
     // Pull from the file itself via the high-performance art protocol
     // Using triple-slash, encoding, and a timestamp to force refresh on track change
-    const artUrl = `app-media:///art/${encodeURIComponent(state.currentTrack.path)}?v=${Date.now()}`;
+    const artUrl = `${artUrlForPath(state.currentTrack.path)}?v=${Date.now()}`;
     albumArt.src = artUrl;
   }
 
@@ -3476,17 +3476,7 @@ function normalizePath(filePath) {
   return normalized;
 }
 
-/**
- * Build an app-media:// URL for an absolute file path on any platform.
- * Windows:      C:\Music\a.mp3  → app-media:///C:/Music/a.mp3
- * macOS/Linux:  /Users/me/a.mp3 → app-media:///Users/me/a.mp3
- * @param {string} filePath - Absolute path of the media file.
- * @returns {string}
- */
-function mediaUrlForPath(filePath) {
-  const forward = filePath.replace(/\\/g, '/');
-  return 'app-media://' + (forward.startsWith('/') ? '' : '/') + forward;
-}
+// mediaUrlForPath() and artUrlForPath() come from media-url.js (loaded first).
 
 /**
  * Repair corrupted metadata values that may have been stored in IndexedDB by

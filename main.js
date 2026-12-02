@@ -25,6 +25,7 @@ const NodeID3 = require('node-id3');
 const { Readable } = require('stream');
 const Anthropic = require('@anthropic-ai/sdk');
 const DiscordIPCClient = require('./discord-rpc');
+const { parseMediaUrl } = require('./media-url');
 const lastfm = require('./lastfm');
 const http = require('http');
 const { URLSearchParams } = require('url');
@@ -126,6 +127,7 @@ function protectSecret(value) {
     if (safeStorage.isEncryptionAvailable()) {
       return SECRET_PREFIX + safeStorage.encryptString(value).toString('base64');
     }
+    writeDebugLog('[secret-store] OS encryption is not available — storing this secret as plaintext');
   } catch (err) {
     writeDebugLog(`[secret-store] encryption unavailable, storing plaintext: ${err.message}`);
   }
@@ -889,6 +891,20 @@ app.on('web-contents-created', (event, contents) => {
   });
 });
 
+/**
+ * POSIX only: map a lowercased top-level folder name (Chromium lowercases the
+ * URL host) back to its real on-disk spelling, e.g. "users" → "Users".
+ * @param {string} lowerName
+ * @returns {string|null}
+ */
+function resolveRootName(lowerName) {
+  try {
+    return fs.readdirSync('/').find(name => name.toLowerCase() === lowerName) || null;
+  } catch {
+    return null;
+  }
+}
+
 // Register custom protocol for local media streaming
 app.whenReady().then(() => {
   // Config files hold encrypted secrets; safeStorage needs the app to be
@@ -918,20 +934,17 @@ app.whenReady().then(() => {
 
   protocol.handle('app-media', async (request) => {
     try {
-      const parsedUrl = new URL(request.url);
-      let filePath = decodeURIComponent(parsedUrl.pathname);
-      
-      // 1. Handle Album Art requests: app-media:///art/C%3A%5CMusic%5Csong.mp3
-      if (filePath.startsWith('/art/')) {
-        let cleanPath = filePath.slice(5); // Remove '/art/' prefix
+      // See media-url.js for why the URL host has to be folded back into the path.
+      let target;
+      try {
+        target = parseMediaUrl(request.url, { platform: process.platform, resolveRootName });
+      } catch {
+        return new Response('Bad Request', { status: 400 });
+      }
 
-        // Handle encoded path (if any) and normalize
-        cleanPath = path.normalize(cleanPath);
-
-        // Fix for Windows drive letters (e.g. \C:\ -> C:\)
-        if (cleanPath.startsWith('\\') && cleanPath.charAt(2) === ':') {
-          cleanPath = cleanPath.slice(1);
-        }
+      // 1. Album art requests: app-media://art/<encoded file path>
+      if (target.kind === 'art') {
+        const cleanPath = path.normalize(target.filePath);
 
         // Restrict art extraction to audio files only (same allowlist as streaming)
         const artExt = path.extname(cleanPath).toLowerCase();
@@ -971,24 +984,10 @@ app.whenReady().then(() => {
         return new Response('No Art Found', { status: 404 });
       }
 
-      // 2. Handle Audio File requests: app-media://c/Music/song.mp3 or app-media:///C:/Music/song.mp3
-      // Extract drive letter if parsed as host (e.g. app-media://c:/Users/...)
-      let drive = parsedUrl.host || '';
-      if (drive.endsWith(':')) {
-        drive = drive.slice(0, -1);
-      }
-      
-      if (drive.length === 1 && /[a-zA-Z]/.test(drive)) {
-        filePath = drive + ':' + filePath;
-      } else {
-        // Strip leading slash if path is "/C:/Users/..."
-        if (filePath.startsWith('/') && (filePath.charAt(2) === ':' || filePath.charAt(2) === '|')) {
-          filePath = filePath.slice(1);
-        }
-      }
-      
-      console.log(`[app-media Request] Method: ${request.method}, URL: ${request.url} => Path: ${filePath}`);
-      
+
+      // 2. Audio files and the app's own pages/scripts
+      const filePath = target.filePath;
+
       if (!fs.existsSync(filePath)) {
         return new Response('File not found', { status: 404 });
       }
@@ -1931,10 +1930,6 @@ ipcMain.handle('load-library', async () => {
     return null;
   }
 });
-
-// NOTE: The legacy Gemma model-download / status IPC handlers were removed when
-// the app migrated from the Gemma LLM to Essentia.js. Essentia's WebAssembly
-// ships bundled inside node_modules, so there is no model to fetch at runtime.
 
 // --- Discord Integration IPC Handlers ---
 
