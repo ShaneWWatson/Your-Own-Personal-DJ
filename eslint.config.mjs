@@ -2,7 +2,7 @@
  * @file ESLint flat configuration for Your Own Personal DJ.
  *
  * The project spans three JavaScript environments, each declared explicitly:
- *  - main.js / preload.js / discord-rpc.js / lastfm.js → Electron main process (Node.js, CommonJS)
+ *  - main.js / preload.js / discord-rpc.js / lastfm.js / folder-access.js → Electron main process (Node.js, CommonJS)
  *  - media-url.js                → shared by main (require) and renderers (<script>)
  *  - test/*.js                   → node:test unit tests (Node.js, CommonJS)
  *  - renderer.js / audio-renderer.js → Browser renderer (classic scripts)
@@ -18,7 +18,7 @@ export default [
     ignores: ['dist/**', 'node_modules/**', 'out/**']
   },
   {
-    files: ['main.js', 'preload.js', 'discord-rpc.js', 'lastfm.js', 'test/**/*.js'],
+    files: ['main.js', 'preload.js', 'discord-rpc.js', 'lastfm.js', 'folder-access.js', 'test/**/*.js'],
     languageOptions: {
       ecmaVersion: 2024,
       sourceType: 'commonjs',

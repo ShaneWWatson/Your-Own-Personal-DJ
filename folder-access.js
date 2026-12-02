@@ -1,0 +1,132 @@
+/**
+ * @file folder-access.js — Remember which music folders the user approved,
+ * and check that a file sits inside one of them before the app modifies it.
+ *
+ * Tag writing and MP3 repair rewrite files on disk. They should only ever
+ * touch songs inside folders the user picked, never an arbitrary path a
+ * (hypothetically compromised) renderer might send.
+ *
+ * A folder becomes approved when the user picks it in the native folder
+ * dialog, when it is the OS default Music folder, or (one time only) when an
+ * older version's saved folder list is scanned for the first time after
+ * upgrading. The list is stored as JSON in the app-data folder.
+ *
+ * @license AGPL-3.0-or-later
+ * @copyright 2026 Shane W Watson
+ */
+const fs = require('fs');
+const path = require('path');
+
+/**
+ * Canonical form of a path for comparison: absolute, symlinks resolved when
+ * the path exists, and case-folded on case-insensitive platforms.
+ * @param {string} p
+ * @param {string} platform - process.platform
+ * @returns {string}
+ */
+function canonical(p, platform) {
+  const pathLib = platform === 'win32' ? path.win32 : path.posix;
+  let resolved = pathLib.resolve(String(p));
+  try {
+    resolved = fs.realpathSync.native(resolved);
+  } catch {
+    // Missing paths keep their resolved spelling.
+  }
+  if (platform === 'win32' || platform === 'darwin') resolved = resolved.toLowerCase();
+  return resolved;
+}
+
+/**
+ * True when `filePath` is `root` itself or lies somewhere beneath it.
+ * @param {string} filePath
+ * @param {string} root
+ * @param {string} platform
+ * @returns {boolean}
+ */
+function isInside(filePath, root, platform) {
+  const pathLib = platform === 'win32' ? path.win32 : path.posix;
+  const f = canonical(filePath, platform);
+  const r = canonical(root, platform);
+  const rel = pathLib.relative(r, f);
+  return rel === '' || (!rel.startsWith('..') && !pathLib.isAbsolute(rel));
+}
+
+/**
+ * Create a store of approved folders backed by a JSON file.
+ * @param {string} storePath - Where the JSON list lives.
+ * @param {string} [platform=process.platform]
+ */
+function createFolderAccess(storePath, platform = process.platform) {
+  let folders = [];
+  let existed = false;
+  try {
+    const data = JSON.parse(fs.readFileSync(storePath, 'utf8'));
+    if (Array.isArray(data)) {
+      folders = data.filter(f => typeof f === 'string');
+      existed = true;
+    }
+  } catch {
+    // No file yet (first run of this version) or unreadable: start empty.
+  }
+
+  function save() {
+    try {
+      fs.writeFileSync(storePath, JSON.stringify(folders, null, 2));
+      existed = true;
+    } catch (err) {
+      console.error('Could not save approved folders:', err.message);
+    }
+  }
+
+  function isApproved(folder) {
+    const c = canonical(folder, platform);
+    return folders.some(f => canonical(f, platform) === c);
+  }
+
+  return {
+    /** Approve a folder the user chose (dialog pick or OS Music folder). */
+    approve(folder) {
+      if (typeof folder !== 'string' || !folder) return;
+      if (!isApproved(folder)) {
+        folders.push(folder);
+        save();
+      }
+    },
+
+    /**
+     * Filter the renderer's folder list down to approved folders, then make
+     * the approved list match it, so folders removed in the UI lose write
+     * access. Called at startup, when a folder is removed, and on each scan.
+     * The very first time after upgrading (no stored list yet), the folders
+     * are adopted as-is so existing libraries keep working.
+     * @param {string[]} requested
+     * @returns {{allowed: string[], rejected: string[]}}
+     */
+    syncFolders(requested) {
+      const list = requested.filter(f => typeof f === 'string' && f);
+      if (!existed) {
+        folders = [...list];
+        save();
+        return { allowed: list, rejected: [] };
+      }
+      const allowed = list.filter(isApproved);
+      const rejected = list.filter(f => !isApproved(f));
+      folders = [...allowed];
+      save();
+      return { allowed, rejected };
+    },
+
+    /** True when the file is inside an approved folder. */
+    canModify(filePath) {
+      if (typeof filePath !== 'string' || !filePath) return false;
+      return folders.some(root => isInside(filePath, root, platform));
+    },
+
+    /** Copy of the current approved list (for logging and tests). */
+    list() {
+      return [...folders];
+    }
+  };
+}
+
+module.exports = { createFolderAccess, isInside };

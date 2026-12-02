@@ -526,6 +526,14 @@ window.addEventListener('load', async () => {
     }
   }
 
+  // Tell the main process which folders are in use, so tag writing and
+  // repair stay limited to them (see folder-access.js).
+  try {
+    await window.api.syncMusicFolders(state.folders);
+  } catch (err) {
+    console.error('Failed to sync music folders:', err);
+  }
+
   // Restore play history so cooldowns survive close/reopen
   try {
     const savedHistory = await dbLoadHistory();
@@ -818,6 +826,7 @@ function renderFoldersList() {
       renderFoldersList();
       
       await dbRemoveFolder(normalizePath(folder));
+      window.api.syncMusicFolders(state.folders).catch(() => {});
       checkScanButtonState();
       logConsole(`Removed directory: ${folder}`, 'system');
     });

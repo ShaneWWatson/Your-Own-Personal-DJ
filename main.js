@@ -26,6 +26,7 @@ const { Readable } = require('stream');
 const Anthropic = require('@anthropic-ai/sdk');
 const DiscordIPCClient = require('./discord-rpc');
 const { parseMediaUrl } = require('./media-url');
+const { createFolderAccess } = require('./folder-access');
 const lastfm = require('./lastfm');
 const http = require('http');
 const { URLSearchParams } = require('url');
@@ -56,6 +57,9 @@ if (!fs.existsSync(dbDir)) {
 }
 app.setPath('userData', dbDir);
 const libraryCachePath = path.join(dbDir, 'library.md');
+// Music folders the user approved. Tag writing and MP3 repair only touch
+// files inside these folders (see folder-access.js).
+const folderAccess = createFolderAccess(path.join(dbDir, 'approved-folders.json'));
 
 // --- debug.log: persistent troubleshooting log next to the executable ---
 // Records everything shown in the in-app console window plus raw technical
@@ -1188,14 +1192,18 @@ ipcMain.handle('select-folder', async () => {
   if (result.canceled) {
     return null;
   } else {
-    return normalizePath(result.filePaths[0]);
+    const picked = normalizePath(result.filePaths[0]);
+    folderAccess.approve(picked);
+    return picked;
   }
 });
 
 // Default Music Folder
 ipcMain.handle('get-system-music-folder', () => {
   try {
-    return normalizePath(app.getPath('music'));
+    const musicDir = normalizePath(app.getPath('music'));
+    folderAccess.approve(musicDir);
+    return musicDir;
   } catch (err) {
     console.error('Error getting system music path:', err);
     return null;
@@ -1362,6 +1370,18 @@ function findNativeTag(metadata, tagId) {
 }
 
 // Scanning handler
+// Keep the approved-folder list in step with the folders shown in the UI.
+ipcMain.handle('sync-music-folders', (event, folders) => {
+  if (!Array.isArray(folders) || folders.some(f => typeof f !== 'string')) {
+    return { allowed: [], rejected: [] };
+  }
+  const result = folderAccess.syncFolders(folders.map(normalizePath));
+  for (const folder of result.rejected) {
+    writeDebugLog(`[folders] Not approved (pick it again with "Add Folder"): ${folder}`);
+  }
+  return result;
+});
+
 ipcMain.on('start-scan', async (event, folders) => {
   try {
     // Validate IPC input: must be an array of path strings
@@ -1370,8 +1390,13 @@ ipcMain.on('start-scan', async (event, folders) => {
       return;
     }
 
+    const { allowed, rejected } = folderAccess.syncFolders(folders.map(normalizePath));
+    for (const folder of rejected) {
+      writeDebugLog(`[scan] Skipped folder that was not picked in the folder dialog: ${folder}`);
+    }
+
     const allFiles = [];
-    for (const folder of folders) {
+    for (const folder of allowed) {
       const normFolder = normalizePath(folder);
       if (fs.existsSync(normFolder)) {
         await getAudioFiles(normFolder, allFiles);
@@ -1480,7 +1505,11 @@ ipcMain.handle('write-tags', async (event, { filePath, bpm, key, albumArtBase64 
   let attempts = 4;
   let delay = 250; // ms
   const normalizedFilePath = normalizePath(filePath);
-  
+  if (!folderAccess.canModify(normalizedFilePath)) {
+    writeDebugLog(`[tag-write-blocked] Not inside a scanned music folder: ${normalizedFilePath}`);
+    return { success: false, error: 'This file is not inside one of your music folders.' };
+  }
+
   while (attempts > 0) {
     try {
       const ext = path.extname(normalizedFilePath).toLowerCase();
@@ -1780,6 +1809,10 @@ ipcMain.handle('repair-file', async (event, filePath) => {
   try {
     const ext = path.extname(normalized).toLowerCase();
     if (ext !== '.mp3') return { success: false, reason: 'Only MP3 files can be auto-repaired.' };
+    if (!folderAccess.canModify(normalized)) {
+      writeDebugLog(`[repair-blocked] Not inside a scanned music folder: ${normalized}`);
+      return { success: false, reason: 'This file is not inside one of your music folders.' };
+    }
     if (!fs.existsSync(normalized)) return { success: false, reason: 'File not found.' };
 
     const buf = await fs.promises.readFile(normalized);

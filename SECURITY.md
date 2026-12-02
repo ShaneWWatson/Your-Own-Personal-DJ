@@ -58,6 +58,7 @@ Out of scope:
 - The renderer ↔ main boundary is an explicit `contextBridge` allowlist in `preload.js`.
 - Windows cannot open popups or navigate away from bundled app pages.
 - `app-media://` only serves audio file types (plus embedded album art) outside the app directory.
+- Tag writing and MP3 repair only modify files inside the music folders the user added.
 - Secrets are encrypted at rest with Electron `safeStorage`.
 - OAuth callback servers bind to `127.0.0.1`, use a per-attempt `state` token, and time out.
 - Dependencies are watched by Dependabot, and CI runs `npm audit` on every pull request.
