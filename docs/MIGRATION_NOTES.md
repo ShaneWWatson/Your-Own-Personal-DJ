@@ -1,3 +1,5 @@
+> **Historical record.** These notes describe the v1 → v2 move from Gemma to Essentia.js (mid-2026). Version numbers and audit results below were true at the time and are not kept up to date; see `package.json` and `npm audit` for the current state.
+
 # Migration Notes — Gemma 3 → Essentia.js (+ AGPL relicense)
 
 ## What changed and why

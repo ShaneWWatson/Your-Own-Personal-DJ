@@ -105,18 +105,7 @@ function sendEvent(event, data = {}) {
     window.api.sendFromAudio({ event, data });
 }
 
-/**
- * Build an app-media:// URL for an absolute file path on any platform.
- * Windows:      C:\Music\a.mp3  → app-media:///C:/Music/a.mp3
- * macOS/Linux:  /Users/me/a.mp3 → app-media:///Users/me/a.mp3
- * (Kept in sync with the copy in renderer.js.)
- * @param {string} filePath - Absolute path of the media file.
- * @returns {string}
- */
-function mediaUrlForPath(filePath) {
-    const forward = filePath.replace(/\\/g, '/');
-    return 'app-media://' + (forward.startsWith('/') ? '' : '/') + forward;
-}
+// mediaUrlForPath() and artUrlForPath() come from media-url.js (loaded first).
 
 // Media Event Handlers
 const onTimeUpdate = (e) => {
@@ -271,12 +260,17 @@ function playTrack(track) {
     inactivePlayer.src = '';
 
     if (outputDeviceId && typeof activePlayer.setSinkId === 'function') {
-        activePlayer.setSinkId(outputDeviceId).catch(err => console.error(err));
+        activePlayer.setSinkId(outputDeviceId).catch(err => console.error(`${err.name}: ${err.message}`));
     }
 
     activePlayer.play().then(() => {
         sendEvent('crossfade-start', { track });
         sendEvent('crossfade-end');
+        // Diagnostic breadcrumb for "it plays but I hear nothing" reports
+        sendEvent('log', {
+            message: `Audio engine: playing "${track.title}" (output ${audioCtx.state}, device ${outputDeviceId || 'default'}, volume ${Math.round(masterVolume * 100)}%)`,
+            type: 'system'
+        });
     }).catch(err => {
         sendEvent('error', { message: `Playback error: ${err.message}`, path: track.path });
     });
@@ -286,7 +280,7 @@ function togglePlayback() {
     if (!activePlayer.src) return;
     if (activePlayer.paused) {
         if (audioCtx.state === 'suspended') audioCtx.resume();
-        activePlayer.play().catch(err => console.error(err));
+        activePlayer.play().catch(err => console.error(`${err.name}: ${err.message}`));
     } else {
         activePlayer.pause();
     }
@@ -305,8 +299,8 @@ function setVolume(vol) {
 function setOutputDevice(deviceId) {
     outputDeviceId = deviceId;
     if (typeof audioPlayerA.setSinkId === 'function') {
-        audioPlayerA.setSinkId(deviceId).catch(err => console.error(err));
-        audioPlayerB.setSinkId(deviceId).catch(err => console.error(err));
+        audioPlayerA.setSinkId(deviceId).catch(err => console.error(`${err.name}: ${err.message}`));
+        audioPlayerB.setSinkId(deviceId).catch(err => console.error(`${err.name}: ${err.message}`));
     }
 }
 
@@ -369,7 +363,7 @@ function startColdTransition(nextTrack) {
     incomingGainNode.gain.setTargetAtTime(0, audioCtx.currentTime, 0.01);
     incomingPlayer.currentTime = Math.max(0, nextTrack.beatOffset || 0);
     if (outputDeviceId && typeof incomingPlayer.setSinkId === 'function') {
-        incomingPlayer.setSinkId(outputDeviceId).catch(err => console.error(err));
+        incomingPlayer.setSinkId(outputDeviceId).catch(err => console.error(`${err.name}: ${err.message}`));
     }
 
     coldArmedPlayer = outgoingPlayer;
@@ -478,7 +472,7 @@ function startCrossfade(nextTrack) {
     inactivePlayer.volume = 0;
 
     if (outputDeviceId && typeof inactivePlayer.setSinkId === 'function') {
-        inactivePlayer.setSinkId(outputDeviceId).catch(err => console.error(err));
+        inactivePlayer.setSinkId(outputDeviceId).catch(err => console.error(`${err.name}: ${err.message}`));
     }
 
     // Calculate phase alignment (beat synchronization)

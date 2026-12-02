@@ -51,7 +51,7 @@ Your Own Personal DJ is designed to keep your project files clean and adhere to 
 
 ## Disk Space & Resource Footprint
 
-- **Packaged Standalone Executable**: ~**180 MB** (contains the packaged Electron container, Node.js runtime, and compiled native modules).
+- **Packaged Standalone Executable**: roughly **1 GB** on disk. About 250 MB is Electron, the Node.js runtime and the app; most of the rest is `node-llama-cpp`'s prebuilt GPU back-ends (CUDA and Vulkan) for the optional local Lyric Mood AI, which are shipped unpacked so the model can run on NVIDIA/AMD GPUs.
 - **Audio Analysis Engine**: Essentia.js ships **bundled** inside the application's `node_modules` (a few MB of WebAssembly). The core BPM/key/mood analysis has **no large model to download** and no network dependency.
 - **Lyric Mood AI Model (optional)**: Only if you enable the Lyric Mood AI with the *local* provider, a small language model (a one-time ~1 GB download) is fetched into the app-data `models/` folder. With the feature off (the default), or when using the Anthropic provider instead, nothing is downloaded.
 - **Database (IndexedDB)**: Typically a few MB (scales with the size of your music catalog and embedded album art; holds paths, titles, genres, BPM, key, mood, beat offsets, and play history).
@@ -119,6 +119,9 @@ YourOwnPersonalDJ/
 ├── audio-analysis-worker.js    # Essentia.js worker: BPM, key, mood & beat-offset extraction
 ├── audio.html                  # Isolated audio playback engine window
 ├── audio-renderer.js           # Playback engine: normalization, crossfades, cold-ending handoffs
+├── media-url.js                # Builds/parses app-media:// URLs (shared by main and both renderers)
+├── test/                       # Unit tests (node:test) — run with `npm test`
+├── docs/MIGRATION_NOTES.md     # Historical notes on the Gemma → Essentia.js migration
 ├── icon.icns                   # macOS app icon (generated from icon.png)
 ├── .github/workflows/          # CI: Dependabot + "Build macOS app" workflow
 ├── debug.log                   # (Auto-generated at runtime) Troubleshooting log, rotates at 5 MB
@@ -129,10 +132,15 @@ YourOwnPersonalDJ/
 
 ## Development
 
-- **Linting**: The project uses ESLint (recommended rules, environment-aware config). Run it with:
+- **Linting**: The project uses ESLint (recommended rules, environment-aware config) across every JavaScript file. Run it with:
   ```bash
   npm run lint
   ```
+- **Tests**: Unit tests use Node's built-in test runner (no extra dependencies). Run them with:
+  ```bash
+  npm test
+  ```
+- **Packaging hygiene**: The build scripts pass `--ignore` patterns so development-only files (`.github/`, `docs/`, `test/`, lint config, `debug.log`, `.bak` backups) are never packed into the app.
 - **Security posture**: Renderer windows run with `contextIsolation`, `sandbox`, and `nodeIntegration: false`. All renderer↔main communication crosses an explicitly-enumerated `contextBridge` API. Windows cannot open popups or navigate away from app pages. Custom-protocol file access is restricted by an audio-extension allowlist outside the app directory. Integration secrets are encrypted at rest via `safeStorage`, and the Discord/Last.fm authorization callback servers bind to `127.0.0.1` only, carry a per-attempt `state` token, and shut down automatically if the flow is abandoned.
 - **Documentation style**: Source files carry `@file` headers with license notices; significant functions are documented with JSDoc (`@param`/`@returns`).
 

@@ -18,8 +18,8 @@
  * ---------------------------------------------------------------------------
  * audio-analysis-worker.js
  *
- * Replaces the previous Gemma (LLM) worker. Instead of *guessing* BPM / Key /
- * Mood from a track's text metadata, this worker performs REAL audio analysis
+ * Measures BPM / Key / Mood from the audio itself rather than guessing them
+ * from a track's text metadata: this worker performs REAL audio analysis
  * on the decoded PCM samples using Essentia.js (AGPL-3.0).
  *
  * The renderer decodes the audio file (it has access to OfflineAudioContext)

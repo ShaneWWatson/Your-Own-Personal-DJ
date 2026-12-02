@@ -28,8 +28,10 @@ jobs:
           # the right native binaries into node_modules before packaging.
           - arch: arm64
             runner: macos-latest # Apple Silicon
+            script: build:mac
           - arch: x64
-            runner: macos-13 # Intel
+            runner: macos-15-intel # Intel (macos-13 was retired by GitHub)
+            script: build:mac-intel
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
@@ -42,7 +44,8 @@ jobs:
         run: npm ci
 
       - name: Package the app
-        run: npx electron-packager . "Your Own Personal DJ" --platform=darwin --arch=${{ matrix.arch }} --out=dist/mac --overwrite --icon=icon.icns --asar.unpack="**/node_modules/{node-llama-cpp,@node-llama-cpp}/**"
+        # Same command as the local npm scripts, so the ignore list stays in one place
+        run: npm run ${{ matrix.script }}
 
       - name: Ad-hoc code sign
         # Apple Silicon refuses to run unsigned binaries at all; an ad-hoc

@@ -2,7 +2,9 @@
  * @file ESLint flat configuration for Your Own Personal DJ.
  *
  * The project spans three JavaScript environments, each declared explicitly:
- *  - main.js / preload.js        → Electron main process (Node.js, CommonJS)
+ *  - main.js / preload.js / discord-rpc.js / lastfm.js → Electron main process (Node.js, CommonJS)
+ *  - media-url.js                → shared by main (require) and renderers (<script>)
+ *  - test/*.js                   → node:test unit tests (Node.js, CommonJS)
  *  - renderer.js / audio-renderer.js → Browser renderer (classic scripts)
  *  - audio-analysis-worker.js    → Web Worker (ES module)
  *
@@ -13,10 +15,10 @@ import js from '@eslint/js';
 export default [
   js.configs.recommended,
   {
-    ignores: ['dist/**', 'node_modules/**']
+    ignores: ['dist/**', 'node_modules/**', 'out/**']
   },
   {
-    files: ['main.js', 'preload.js'],
+    files: ['main.js', 'preload.js', 'discord-rpc.js', 'lastfm.js', 'test/**/*.js'],
     languageOptions: {
       ecmaVersion: 2024,
       sourceType: 'commonjs',
@@ -62,7 +64,21 @@ export default [
         setInterval: 'readonly',
         clearInterval: 'readonly',
         Float32Array: 'readonly',
-        Uint8Array: 'readonly'
+        Uint8Array: 'readonly',
+        // from media-url.js, loaded before these scripts
+        mediaUrlForPath: 'readonly',
+        artUrlForPath: 'readonly'
+      }
+    }
+  },
+  {
+    files: ['media-url.js'],
+    languageOptions: {
+      ecmaVersion: 2024,
+      sourceType: 'script',
+      globals: {
+        URL: 'readonly',
+        module: 'writable'
       }
     }
   },
