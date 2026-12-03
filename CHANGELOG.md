@@ -6,6 +6,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- The Settings window now scrolls on short screens instead of running off the bottom, with its title and close button kept in view. Pop-ups never grow taller than the app window.
+
 ### Added
 - Linux (x64) build: `npm run build:linux`, a `.deb` installer via `npm run package:deb`, and a
   **Build Linux app** GitHub Actions workflow that produces the `.deb` and a portable `.tar.gz`.
