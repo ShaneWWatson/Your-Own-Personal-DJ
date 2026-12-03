@@ -772,6 +772,9 @@ function aiStatusSnapshot() {
 
 ipcMain.handle('ai-get-status', () => aiStatusSnapshot());
 
+// The real version from package.json, shown in Settings.
+ipcMain.handle('get-app-version', () => app.getVersion());
+
 ipcMain.handle('ai-set-config', async (event, config) => {
   if (!isTrustedSender(event)) return { ok: false, error: 'unauthorized' };
   if (config && AI_PROVIDERS.includes(config.provider)) {
@@ -1927,7 +1930,8 @@ ipcMain.handle('repair-file', async (event, filePath) => {
       return { success: false, reason: 'This file is not inside one of your music folders.' };
     }
     if (!fs.existsSync(normalized)) return { success: false, reason: 'File not found.' };
-    const stat = fs.statSync(normalized);
+    // lstat, not stat: never follow a symlink into a file outside the library.
+    const stat = fs.lstatSync(normalized);
     if (!stat.isFile()) return { success: false, reason: 'Not a regular file.' };
     if (stat.size > MAX_HEALTH_FILE_BYTES) {
       return { success: false, reason: 'File exceeds maximum supported size (256 MB).' };
@@ -1964,8 +1968,13 @@ ipcMain.handle('repair-file', async (event, filePath) => {
       n++;
     }
 
-    await fs.promises.writeFile(tmpPath, rebuilt, { flag: 'wx' });
-    await fs.promises.copyFile(normalized, backupPath);
+    // Keep the original file's permissions on the rebuilt file, and create the
+    // backup exclusively so a file or symlink planted at that name is never
+    // overwritten or followed.
+    const originalMode = stat.mode & 0o777;
+    await fs.promises.writeFile(tmpPath, rebuilt, { flag: 'wx', mode: originalMode });
+    await fs.promises.copyFile(normalized, backupPath, fs.constants.COPYFILE_EXCL);
+    await fs.promises.chmod(backupPath, originalMode);
     await fs.promises.rename(tmpPath, normalized);
 
     writeDebugLog(`[repair] ${normalized}: removed ${report.junkBytes} junk bytes, ` +

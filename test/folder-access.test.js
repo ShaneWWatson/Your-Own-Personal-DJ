@@ -31,6 +31,7 @@ test('first sync after upgrade adopts the saved folders', () => {
   const { dir, store } = tempStore();
   const fa = createFolderAccess(store, 'linux');
   const music = path.join(dir, 'Music');
+  fs.mkdirSync(music);
   const res = fa.syncFolders([music]);
   assert.deepEqual(res.rejected, []);
   assert.equal(fa.canModify(path.join(music, 'song.mp3')), true);
@@ -43,6 +44,7 @@ test('later syncs reject folders that were never picked', () => {
   const { dir, store } = tempStore();
   const fa = createFolderAccess(store, 'linux');
   const music = path.join(dir, 'Music');
+  fs.mkdirSync(music);
   fa.syncFolders([music]);
   const res = fa.syncFolders([music, '/etc']);
   assert.deepEqual(res.rejected, ['/etc']);
@@ -54,10 +56,27 @@ test('picked folders are allowed; removed folders lose access', () => {
   const fa = createFolderAccess(store, 'linux');
   const a = path.join(dir, 'A');
   const b = path.join(dir, 'B');
+  fs.mkdirSync(a);
+  fs.mkdirSync(b);
   fa.syncFolders([a]);
   fa.approve(b);
   assert.deepEqual(fa.syncFolders([a, b]).rejected, []);
   fa.syncFolders([b]); // user removed A in the UI
   assert.equal(fa.canModify(path.join(a, 'x.mp3')), false);
   assert.equal(fa.canModify(path.join(b, 'x.mp3')), true);
+});
+
+test('upgrade adoption skips the filesystem root and missing folders', () => {
+  const { dir, store } = tempStore();
+  const fa = createFolderAccess(store, 'linux');
+  const music = path.join(dir, 'Music');
+  fs.mkdirSync(music);
+  const res = fa.syncFolders(['/', path.join(dir, 'missing'), music]);
+  assert.deepEqual(res.allowed, [music]);
+  assert.equal(fa.canModify('/etc/hosts'), false);
+});
+
+test('macOS paths are not case-folded (case-sensitive volumes)', () => {
+  assert.equal(isInside('/Users/me/music/a.mp3', '/Users/me/Music', 'darwin'), false);
+  assert.equal(isInside('/Users/me/Music/a.mp3', '/Users/me/Music', 'darwin'), true);
 });

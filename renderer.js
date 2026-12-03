@@ -534,6 +534,11 @@ window.addEventListener('load', async () => {
     console.error('Failed to sync music folders:', err);
   }
 
+  // Show the real app version (from package.json) in Settings.
+  window.api.getAppVersion()
+    .then(v => { const el = document.getElementById('app-version'); if (el && v) el.textContent = v; })
+    .catch(() => {});
+
   // Restore play history so cooldowns survive close/reopen
   try {
     const savedHistory = await dbLoadHistory();
@@ -697,7 +702,15 @@ async function updateModelStatusUI() {
 
 async function updateOutputDevices() {
   try {
-    await navigator.mediaDevices.getUserMedia({ audio: true }).catch(() => {});
+    // Chromium only reveals output-device names after an audio permission
+    // grant. Ask once, then stop the tracks at once so the microphone is never
+    // left open.
+    try {
+      const probe = await navigator.mediaDevices.getUserMedia({ audio: true });
+      probe.getTracks().forEach(track => track.stop());
+    } catch {
+      // Permission denied or no input device: device names stay generic.
+    }
     
     const devices = await navigator.mediaDevices.enumerateDevices();
     const audioOutputs = devices.filter(device => device.kind === 'audiooutput');
@@ -3642,6 +3655,9 @@ async function decodeTrackToMono(trackPath) {
   return { samples: mono, sampleRate };
 }
 
+/** Largest file the fallback beat detector will load into memory. */
+const MAX_TRANSIENT_ANALYSIS_BYTES = 256 * 1024 * 1024;
+
 /**
  * Fallback beat detector: Web Audio envelope peak analysis used when
  * Essentia is unavailable. Estimates BPM (if unknown) and the downbeat
@@ -3655,6 +3671,12 @@ async function runTransientAnalysis(trackPath, knownBpm) {
   const secureUrl = mediaUrlForPath(trackPath);
   const response = await fetch(secureUrl);
   if (!response.ok) throw new Error(`Fetch failed with status ${response.status}`);
+  // Decoding needs the whole file in memory (several times its size once
+  // decoded), so refuse very large files instead of exhausting RAM.
+  const declaredSize = Number(response.headers.get('content-length')) || 0;
+  if (declaredSize > MAX_TRANSIENT_ANALYSIS_BYTES) {
+    throw new Error(`File too large for fallback beat analysis (${Math.round(declaredSize / 1048576)} MB)`);
+  }
   
   const arrayBuffer = await response.arrayBuffer();
   const audioBuffer = await decodeAudioDataWithFallback(arrayBuffer);

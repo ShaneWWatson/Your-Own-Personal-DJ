@@ -8,10 +8,30 @@
  * @copyright 2026 Shane W Watson
  */
 
+const fs = require('fs');
 const net = require('net');
 const crypto = require('crypto');
 
 const MAX_IPC_PAYLOAD = 1024 * 1024;
+
+/**
+ * On macOS/Linux the Discord IPC endpoint is a Unix socket file, often in a
+ * shared folder such as /tmp. Only connect when that file is a socket owned
+ * by the current user, so another local account cannot plant a fake
+ * "Discord" socket and receive our OAuth access token. Windows named pipes
+ * are not files, so this check does not apply there.
+ * @param {string} socketPath
+ * @returns {boolean}
+ */
+function isTrustedSocketPath(socketPath) {
+  if (process.platform === 'win32') return true;
+  try {
+    const st = fs.lstatSync(socketPath);
+    return st.isSocket() && (typeof process.getuid !== 'function' || st.uid === process.getuid());
+  } catch {
+    return false; // missing: nothing to connect to
+  }
+}
 
 class DiscordIPCClient {
   constructor(options = {}) {
@@ -55,6 +75,11 @@ class DiscordIPCClient {
           return;
         }
         const pipePath = this.getIPCPath(pathId);
+        if (!isTrustedSocketPath(pipePath)) {
+          pathId++;
+          tryConnect();
+          return;
+        }
         this.logger(`[discord-rpc] Attempting to connect to ${pipePath}...`);
         
         const socket = net.createConnection(pipePath);
@@ -270,3 +295,4 @@ class DiscordIPCClient {
 }
 
 module.exports = DiscordIPCClient;
+module.exports.isTrustedSocketPath = isTrustedSocketPath;

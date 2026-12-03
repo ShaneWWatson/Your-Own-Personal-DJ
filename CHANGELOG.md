@@ -6,11 +6,23 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- Settings shows the real app version (it was hard-coded as 2.2.0).
+- The Settings window now scrolls on short screens instead of running off the bottom, with its title and close button kept in view. Pop-ups never grow taller than the app window.
+
 ### Added
 - Linux (x64) build: `npm run build:linux`, a `.deb` installer via `npm run package:deb`, and a
   **Build Linux app** GitHub Actions workflow that produces the `.deb` and a portable `.tar.gz`.
 
 ### Security
+- Fixes from the GitHub security scan:
+  - Discord IPC on macOS/Linux only connects to a socket owned by the current user, so a
+    planted fake socket cannot receive the OAuth token.
+  - MP3 repair refuses symlinks, creates its backup exclusively, and keeps the file's permissions.
+  - The upgrade-time folder adoption only accepts existing folders, never a drive or filesystem root.
+  - Folder checks no longer fold case on macOS (case-sensitive volumes).
+  - The microphone stream used to read output-device names is closed immediately.
+  - The fallback beat detector skips files over 256 MB instead of loading them into memory.
 - Tag writing and MP3 repair now only modify files inside the music folders you added.
   Folders saved by earlier versions are approved automatically the first time this version starts.
 - Hardening from the maintainer's local edits:

@@ -1266,6 +1266,8 @@ input:checked + .slider-round:before {
   display: flex;
   align-items: center;
   justify-content: center;
+  padding: 16px;
+  box-sizing: border-box;
   transition: all 0.3s ease;
 }
 
@@ -1278,6 +1280,10 @@ input:checked + .slider-round:before {
   padding: 24px;
   max-width: 450px;
   width: 90%;
+  /* Never taller than the window: short windows scroll inside the modal. */
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
+  box-sizing: border-box;
   box-shadow: 
     0 20px 50px rgba(0, 0, 0, 0.5),
     0 0 30px rgba(139, 92, 246, 0.15);
@@ -1293,10 +1299,16 @@ input:checked + .slider-round:before {
 }
 
 /* Settings Modal Styles */
+/* Keep the title and close button pinned; only the settings list scrolls. */
+#settings-modal .modal-content {
+  overflow: hidden;
+}
+
 .settings-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  flex-shrink: 0;
 }
 
 .settings-title {
@@ -1308,6 +1320,10 @@ input:checked + .slider-round:before {
   display: flex;
   flex-direction: column;
   gap: 14px;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 6px; /* room for the scrollbar */
 }
 
 .settings-row {
