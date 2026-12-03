@@ -7,6 +7,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Fixed
+- Settings shows the real app version (it was hard-coded as 2.2.0).
 - The Settings window now scrolls on short screens instead of running off the bottom, with its title and close button kept in view. Pop-ups never grow taller than the app window.
 
 ### Added

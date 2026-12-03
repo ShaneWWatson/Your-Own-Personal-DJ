@@ -534,6 +534,11 @@ window.addEventListener('load', async () => {
     console.error('Failed to sync music folders:', err);
   }
 
+  // Show the real app version (from package.json) in Settings.
+  window.api.getAppVersion()
+    .then(v => { const el = document.getElementById('app-version'); if (el && v) el.textContent = v; })
+    .catch(() => {});
+
   // Restore play history so cooldowns survive close/reopen
   try {
     const savedHistory = await dbLoadHistory();

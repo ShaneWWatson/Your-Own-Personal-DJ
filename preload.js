@@ -16,6 +16,7 @@ contextBridge.exposeInMainWorld('api', {
   // Windows-only path normalization without access to Node's process object.
   platform: process.platform,
 
+  getAppVersion: () => ipcRenderer.invoke('get-app-version'),
   selectFolder: () => ipcRenderer.invoke('select-folder'),
   startScan: (folders) => ipcRenderer.send('start-scan', folders),
   syncMusicFolders: (folders) => ipcRenderer.invoke('sync-music-folders', folders),

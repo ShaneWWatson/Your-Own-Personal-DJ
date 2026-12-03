@@ -772,6 +772,9 @@ function aiStatusSnapshot() {
 
 ipcMain.handle('ai-get-status', () => aiStatusSnapshot());
 
+// The real version from package.json, shown in Settings.
+ipcMain.handle('get-app-version', () => app.getVersion());
+
 ipcMain.handle('ai-set-config', async (event, config) => {
   if (!isTrustedSender(event)) return { ok: false, error: 'unauthorized' };
   if (config && AI_PROVIDERS.includes(config.provider)) {
