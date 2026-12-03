@@ -32,7 +32,10 @@ function canonical(p, platform) {
   } catch {
     // Missing paths keep their resolved spelling.
   }
-  if (platform === 'win32' || platform === 'darwin') resolved = resolved.toLowerCase();
+  // Windows paths are case-insensitive. macOS volumes can be case-sensitive,
+  // so there we rely on realpath (which returns the on-disk spelling) instead
+  // of folding case, which could merge two genuinely different folders.
+  if (platform === 'win32') resolved = resolved.toLowerCase();
   return resolved;
 }
 
@@ -49,6 +52,24 @@ function isInside(filePath, root, platform) {
   const r = canonical(root, platform);
   const rel = pathLib.relative(r, f);
   return rel === '' || (!rel.startsWith('..') && !pathLib.isAbsolute(rel));
+}
+
+/**
+ * True when `folder` is an existing directory that is not a filesystem root
+ * (such as `/` or `C:\`). Used for the one-time upgrade adoption.
+ * @param {string} folder
+ * @param {string} platform
+ * @returns {boolean}
+ */
+function isAdoptableFolder(folder, platform) {
+  const pathLib = platform === 'win32' ? path.win32 : path.posix;
+  try {
+    if (!fs.statSync(folder).isDirectory()) return false;
+  } catch {
+    return false;
+  }
+  const resolved = pathLib.resolve(folder);
+  return pathLib.parse(resolved).root !== resolved;
 }
 
 /**
@@ -105,9 +126,13 @@ function createFolderAccess(storePath, platform = process.platform) {
     syncFolders(requested) {
       const list = requested.filter(f => typeof f === 'string' && f);
       if (!existed) {
-        folders = [...list];
+        // One-time adoption of folders saved by an older version. Only real,
+        // existing directories qualify, and never a whole drive or the
+        // filesystem root, so this path cannot hand out blanket write access.
+        const adoptable = list.filter(f => isAdoptableFolder(f, platform));
+        folders = [...adoptable];
         save();
-        return { allowed: list, rejected: [] };
+        return { allowed: adoptable, rejected: list.filter(f => !adoptable.includes(f)) };
       }
       const allowed = list.filter(isApproved);
       const rejected = list.filter(f => !isApproved(f));
