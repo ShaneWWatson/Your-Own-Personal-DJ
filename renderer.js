@@ -1988,6 +1988,8 @@ function setUpDiscordSettings() {
       discordStatus = result;
       updateDiscordSettingsUI();
       logConsole(`Discord Rich Presence ${discordStatus.enabled ? 'enabled' : 'disabled'}.`, 'info');
+    } else {
+      logConsole(`Failed to save Discord configuration: ${result?.error || 'unknown error'}`, 'warning');
     }
   });
 
@@ -2009,7 +2011,7 @@ function setUpDiscordSettings() {
         updateDiscordSettingsUI();
         logConsole('Discord configuration saved.', 'success');
       } else {
-        logConsole('Failed to save Discord configuration.', 'warning');
+        logConsole(`Failed to save Discord configuration: ${result?.error || 'unknown error'}`, 'warning');
       }
     } catch (err) {
       logConsole(`Error saving Discord configuration: ${err.message}`, 'warning');
@@ -2034,7 +2036,7 @@ function setUpDiscordSettings() {
 
     btnDiscordAuthorize.innerText = 'Connecting...';
     btnDiscordAuthorize.disabled = true;
-    logConsole('Discord Auth: loopback server started. Please check your browser to authorize.', 'info');
+    logConsole('Discord Auth: starting authorization. Check your browser for the prompt.', 'info');
 
     try {
       const result = await window.api.discordAuthorize(config);
@@ -2066,6 +2068,8 @@ function setUpDiscordSettings() {
         discordClientSecretInput.value = '';
         updateDiscordSettingsUI();
         logConsole('Discord account unlinked.', 'info');
+      } else {
+        logConsole(`Couldn't save Discord disconnect: ${result?.error || 'unknown error'}`, 'warning');
       }
     } catch (err) {
       logConsole(`Error disconnecting from Discord: ${err.message}`, 'warning');
@@ -2165,6 +2169,8 @@ function setUpLastfmSettings() {
       lastfmStatus = result;
       updateLastfmSettingsUI();
       logConsole(`Last.fm scrobbling ${lastfmStatus.enabled ? 'enabled' : 'disabled'}.`, 'info');
+    } else {
+      logConsole(`Failed to save Last.fm configuration: ${result?.error || 'unknown error'}`, 'warning');
     }
   });
 
@@ -2185,7 +2191,7 @@ function setUpLastfmSettings() {
         updateLastfmSettingsUI();
         logConsole('Last.fm configuration saved.', 'success');
       } else {
-        logConsole('Failed to save Last.fm configuration.', 'warning');
+        logConsole(`Failed to save Last.fm configuration: ${result?.error || 'unknown error'}`, 'warning');
       }
     } catch (err) {
       logConsole(`Error saving Last.fm configuration: ${err.message}`, 'warning');
@@ -2210,7 +2216,7 @@ function setUpLastfmSettings() {
 
     btnLastfmAuthorize.innerText = 'Connecting...';
     btnLastfmAuthorize.disabled = true;
-    logConsole('Last.fm Auth: redirect server started. Please check your browser to authorize.', 'info');
+    logConsole('Last.fm Auth: starting authorization. Check your browser for the prompt.', 'info');
 
     try {
       const result = await window.api.lastfmAuthorize(config);
@@ -2240,6 +2246,8 @@ function setUpLastfmSettings() {
         lastfmStatus.sessionKey = '';
         updateLastfmSettingsUI();
         logConsole('Last.fm account unlinked.', 'info');
+      } else {
+        logConsole(`Couldn't save Last.fm disconnect: ${result?.error || 'unknown error'}`, 'warning');
       }
     } catch (err) {
       logConsole(`Error disconnecting from Last.fm: ${err.message}`, 'warning');

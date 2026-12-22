@@ -160,21 +160,32 @@ function isTrustedSender(event) {
 // secrets) are encrypted with Electron safeStorage — DPAPI on Windows — so
 // they are not readable as plaintext on disk. Values written before this
 // existed load fine (no prefix = legacy plaintext) and are re-encrypted on
-// the next save. If OS-level encryption is unavailable, values fall back to
-// plaintext rather than breaking the integrations.
+// a save with secure OS storage available. If encryption fails, the save
+// fails before writing the file and any new values remain in memory.
 const SECRET_PREFIX = 'encv1:';
 
 function protectSecret(value) {
   if (!value) return '';
   try {
-    if (safeStorage.isEncryptionAvailable()) {
+    if (safeStorage.isEncryptionAvailable() &&
+        (process.platform !== 'linux' || safeStorage.getSelectedStorageBackend() !== 'basic_text')) {
       return SECRET_PREFIX + safeStorage.encryptString(value).toString('base64');
     }
-    writeDebugLog('[secret-store] OS encryption is not available — storing this secret as plaintext');
-  } catch (err) {
-    writeDebugLog(`[secret-store] encryption unavailable, storing plaintext: ${err.message}`);
+  } catch {
+    // Do not include native error details in logs or IPC responses.
   }
-  return value;
+  throw new Error('Could not encrypt credentials with secure OS storage. Configuration was not saved.');
+}
+
+// Settings IPC returns save errors as structured results.
+function getConfigSaveFailure(saveConfig) {
+  try {
+    saveConfig();
+    return null;
+  } catch (err) {
+    writeDebugLog(`[config-save-error] ${err.message}`);
+    return { ok: false, error: err.message };
+  }
 }
 
 function revealSecret(value) {
@@ -241,7 +252,11 @@ function loadAiConfig() {
     else if (raw && raw.apiKey) aiConfig.provider = 'anthropic'; // pre-provider config files
     // Upgrade legacy plaintext keys to encrypted storage in place
     if (raw && typeof raw.apiKey === 'string' && raw.apiKey && !raw.apiKey.startsWith(SECRET_PREFIX)) {
-      saveAiConfig();
+      try {
+        saveAiConfig();
+      } catch (err) {
+        writeDebugLog(`[ai-config-migration-error] ${err.message}`);
+      }
     }
   } catch { /* no config yet — defaults stand */ }
 }
@@ -292,16 +307,12 @@ function loadDiscordConfig() {
 }
 
 function saveDiscordConfig() {
-  try {
-    fs.writeFileSync(DISCORD_CONFIG_PATH, JSON.stringify({
-      ...discordConfig,
-      clientSecret: protectSecret(discordConfig.clientSecret),
-      accessToken: protectSecret(discordConfig.accessToken),
-      refreshToken: protectSecret(discordConfig.refreshToken),
-    }, null, 2), { encoding: 'utf8', mode: 0o600 });
-  } catch (err) {
-    writeDebugLog(`[discord-config-save-error] ${err.message}`);
-  }
+  fs.writeFileSync(DISCORD_CONFIG_PATH, JSON.stringify({
+    ...discordConfig,
+    clientSecret: protectSecret(discordConfig.clientSecret),
+    accessToken: protectSecret(discordConfig.accessToken),
+    refreshToken: protectSecret(discordConfig.refreshToken),
+  }, null, 2), { encoding: 'utf8', mode: 0o600 });
 }
 
 const discordClient = new DiscordIPCClient({
@@ -480,15 +491,11 @@ function loadLastfmConfig() {
 }
 
 function saveLastfmConfig() {
-  try {
-    fs.writeFileSync(LASTFM_CONFIG_PATH, JSON.stringify({
-      ...lastfmConfig,
-      apiSecret: protectSecret(lastfmConfig.apiSecret),
-      sessionKey: protectSecret(lastfmConfig.sessionKey),
-    }, null, 2), { encoding: 'utf8', mode: 0o600 });
-  } catch (err) {
-    writeDebugLog(`[lastfm-config-save-error] ${err.message}`);
-  }
+  fs.writeFileSync(LASTFM_CONFIG_PATH, JSON.stringify({
+    ...lastfmConfig,
+    apiSecret: protectSecret(lastfmConfig.apiSecret),
+    sessionKey: protectSecret(lastfmConfig.sessionKey),
+  }, null, 2), { encoding: 'utf8', mode: 0o600 });
 }
 
 // Tracks state for scrobble threshold calculation
@@ -787,12 +794,8 @@ ipcMain.handle('ai-set-config', async (event, config) => {
   if (config && AI_ALLOWED_MODELS.includes(config.model)) {
     aiConfig.model = config.model;
   }
-  try {
-    saveAiConfig();
-  } catch (err) {
-    writeDebugLog(`[ai-config] save failed: ${err.message}`);
-    return { ok: false, error: err.message };
-  }
+  const saveFailure = getConfigSaveFailure(saveAiConfig);
+  if (saveFailure) return saveFailure;
 
   // Local provider chosen but no model on disk yet → start the one-time
   // download in the background; progress streams to the renderer.
@@ -2142,13 +2145,11 @@ ipcMain.handle('discord-set-config', async (event, config) => {
       discordConfig.clientSecret = config.clientSecret;
     }
   }
-  saveDiscordConfig();
+  if (!discordConfig.enabled) discordClient.disconnect();
+  const saveFailure = getConfigSaveFailure(saveDiscordConfig);
+  if (saveFailure) return saveFailure;
 
-  if (discordConfig.enabled) {
-    await connectDiscordRPC();
-  } else {
-    discordClient.disconnect();
-  }
+  if (discordConfig.enabled) await connectDiscordRPC();
 
   return {
     ok: true,
@@ -2166,8 +2167,9 @@ ipcMain.handle('discord-disconnect', async (event) => {
   discordConfig.refreshToken = '';
   discordConfig.expiresAt = 0;
   discordConfig.username = '';
-  saveDiscordConfig();
   discordClient.disconnect();
+  const saveFailure = getConfigSaveFailure(saveDiscordConfig);
+  if (saveFailure) return saveFailure;
   return { ok: true };
 });
 
@@ -2183,7 +2185,8 @@ ipcMain.handle('discord-authorize', async (event, config) => {
   if (typeof config.enabled === 'boolean') {
     discordConfig.enabled = config.enabled;
   }
-  saveDiscordConfig();
+  const saveFailure = getConfigSaveFailure(saveDiscordConfig);
+  if (saveFailure) return saveFailure;
 
   if (!discordConfig.clientId || !discordConfig.clientSecret) {
     return { ok: false, error: 'Client ID and Client Secret are required for OAuth.' };
@@ -2357,7 +2360,8 @@ ipcMain.handle('lastfm-set-config', async (event, config) => {
   if (typeof config.apiSecret === 'string' && config.apiSecret !== '••••••••') {
     lastfmConfig.apiSecret = config.apiSecret.trim();
   }
-  saveLastfmConfig();
+  const saveFailure = getConfigSaveFailure(saveLastfmConfig);
+  if (saveFailure) return saveFailure;
   return {
     ok: true,
     enabled: lastfmConfig.enabled,
@@ -2372,7 +2376,8 @@ ipcMain.handle('lastfm-disconnect', (event) => {
   if (!isTrustedSender(event)) return { ok: false, error: 'Unauthorized' };
   lastfmConfig.sessionKey = '';
   lastfmConfig.username = '';
-  saveLastfmConfig();
+  const saveFailure = getConfigSaveFailure(saveLastfmConfig);
+  if (saveFailure) return saveFailure;
   return { ok: true };
 });
 
@@ -2384,7 +2389,8 @@ ipcMain.handle('lastfm-authorize', async (event, config) => {
     lastfmConfig.apiSecret = config.apiSecret.trim();
   }
   if (typeof config.enabled === 'boolean') lastfmConfig.enabled = config.enabled;
-  saveLastfmConfig();
+  const saveFailure = getConfigSaveFailure(saveLastfmConfig);
+  if (saveFailure) return saveFailure;
 
   if (!lastfmConfig.apiKey || !lastfmConfig.apiSecret) {
     return { ok: false, error: 'API Key and API Secret are both required.' };
