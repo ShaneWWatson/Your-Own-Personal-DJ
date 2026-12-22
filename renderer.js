@@ -1450,11 +1450,13 @@ async function backgroundMetadataProcessor() {
     } else if (aiWorker) {
       logConsole(`Analyzing "${track.title}" with Essentia.js audio analysis...`, 'info');
       try {
-        const decoded = await decodeTrackToMono(track.path);
+        const decoded = await decodeAnalysisWindows(track.path);
 
         // Inspect the song's ending BEFORE the samples are transferred away:
         // loud right up to the last second = "cold" ending (no fade-out).
-        track.endingCold = detectColdEnding(decoded.samples, decoded.sampleRate);
+        if (decoded.endingSamples) {
+          track.endingCold = detectColdEnding(decoded.endingSamples, decoded.sampleRate);
+        }
 
         const result = await sendWorkerRequest(
           'analyze',
@@ -1493,10 +1495,10 @@ async function backgroundMetadataProcessor() {
     }
 
     // 3. If beat offset is still missing (Essentia unavailable), use the
-    //    built-in Web Audio transient detector as a last resort.
+    //    built-in transient detector as a last resort.
     if (beatOffset === undefined || beatOffset === null) {
       if (track.undecodable || allocFailed) {
-        // Under memory pressure, don't fetch+decode the whole file a second time
+        // Under memory pressure, skip a second analysis job
         beatOffset = 0;
       } else {
         logConsole(`Running fallback transient beat detection for "${track.title}"...`, 'info');
@@ -3452,40 +3454,6 @@ async function enrichMetadata(artist, title) {
   }
 }
 
-/**
- * Strip a leading ID3v2 tag block from an audio buffer, which trips up
- * decodeAudioData on some files. Returns the original buffer when no valid
- * tag is present.
- * @param {ArrayBuffer} arrayBuffer - Raw file bytes.
- * @returns {ArrayBuffer}
- */
-function stripId3v2(arrayBuffer) {
-  const uint8 = new Uint8Array(arrayBuffer);
-  // Check if it starts with "ID3" (hex: 49 44 33)
-  if (uint8[0] === 0x49 && uint8[1] === 0x44 && uint8[2] === 0x33) {
-    const byte6 = uint8[6];
-    const byte7 = uint8[7];
-    const byte8 = uint8[8];
-    const byte9 = uint8[9];
-    
-    // Synchsafe integer size bytes must be < 128
-    if (byte6 < 128 && byte7 < 128 && byte8 < 128 && byte9 < 128) {
-      const size = (byte6 << 21) | (byte7 << 14) | (byte8 << 7) | byte9;
-      let totalSize = 10 + size;
-      
-      // If footer is present (flags bit 4 is set)
-      if ((uint8[5] & 0x10) !== 0) {
-        totalSize += 10;
-      }
-      
-      if (totalSize < arrayBuffer.byteLength) {
-        return arrayBuffer.slice(totalSize);
-      }
-    }
-  }
-  return arrayBuffer;
-}
-
 // Windows is the only platform whose paths need canonicalizing (backslashes,
 // uppercase drive letter). POSIX paths (macOS/Linux) are already canonical
 // and must not be rewritten.
@@ -3582,109 +3550,32 @@ function sanitizeLibraryTrack(track) {
   return track;
 }
 
-// Always create a fresh OfflineAudioContext per decode — reusing a single
-// context causes abort() crashes on some tracks (e.g. after a failed decode).
-function createFreshAudioCtx() {
-  return new (window.OfflineAudioContext || window.AudioContext)(1, 44100, 44100);
-}
-
-// Safe wrapper around decodeAudioData that falls back to the original buffer if the tag-stripped buffer fails.
-// No backup copy is needed: stripId3v2 returns a DISTINCT buffer when a tag exists
-// (so the original is never detached by the first decode), and when no tag exists
-// a fallback decode of identical bytes would fail identically anyway.
-async function decodeAudioDataWithFallback(arrayBuffer) {
-  const ctx = createFreshAudioCtx(); // fresh every time
-  const cleanBuffer = stripId3v2(arrayBuffer);
-
-  if (cleanBuffer === arrayBuffer) {
-    // No ID3 tag — single attempt, nothing different to fall back to
-    return await ctx.decodeAudioData(arrayBuffer);
-  }
-
-  try {
-    return await ctx.decodeAudioData(cleanBuffer);
-  } catch (stripErr) {
-    // Under memory pressure a second full decode only makes things worse
-    if (/allocation|out of memory/i.test(stripErr.message || '')) throw stripErr;
-    console.warn('Tag-stripped decode failed; falling back to original buffer...', stripErr);
-    const ctx2 = createFreshAudioCtx(); // fresh again — don't reuse a context that already errored
-    return await ctx2.decodeAudioData(arrayBuffer);
-  }
-}
-
-// Files above this size are skipped by analysis (decoded PCM would be several
-// GB); they get heuristic metadata instead.
-const MAX_ANALYSIS_FILE_BYTES = 100 * 1024 * 1024;
-
-/**
- * Decode an audio file to a mono Float32Array for Essentia analysis.
- * Decoding uses OfflineAudioContext (renderer-only); the resulting samples
- * are then transferred (zero-copy) to the Essentia worker.
- * @param {string} trackPath - Absolute path of the audio file.
- * @returns {Promise<{samples: Float32Array, sampleRate: number}>}
- * @throws {Error} When the file cannot be fetched or decoded.
- */
-async function decodeTrackToMono(trackPath) {
-  const secureUrl = mediaUrlForPath(trackPath);
-  const response = await fetch(secureUrl);
-  if (!response.ok) throw new Error(`Fetch failed with status ${response.status}`);
-
-  const arrayBuffer = await response.arrayBuffer();
-  if (arrayBuffer.byteLength > MAX_ANALYSIS_FILE_BYTES) {
-    // "too large" routes through recordAnalysisFailure as non-retryable
-    throw new Error(`file too large for analysis (${Math.round(arrayBuffer.byteLength / 1024 / 1024)} MB)`);
-  }
-  const audioBuffer = await decodeAudioDataWithFallback(arrayBuffer);
-
-  const sampleRate = audioBuffer.sampleRate;
-  const channels = audioBuffer.numberOfChannels;
-  const len = audioBuffer.length;
-  const mono = new Float32Array(len);
-
-  if (channels === 1) {
-    mono.set(audioBuffer.getChannelData(0));
-  } else {
-    for (let c = 0; c < channels; c++) {
-      const data = audioBuffer.getChannelData(c);
-      for (let i = 0; i < len; i++) {
-        mono[i] += data[i] / channels;
-      }
+// Run one bounded decode job at a time (backgroundMetadataProcessor holds
+// the analysis lock). Terminate the worker even when the decoder hangs.
+function decodeAnalysisWindows(trackPath, fallback = false) {
+  return new Promise((resolve, reject) => {
+    const worker = new Worker('./audio-decode-worker.mjs', { type: 'module' });
+    const timeout = setTimeout(() => finish(null, new Error('Audio analysis timed out')), 30000);
+    function finish(result, error) {
+      clearTimeout(timeout);
+      worker.terminate();
+      if (error) reject(error);
+      else resolve(result);
     }
-  }
-
-  return { samples: mono, sampleRate };
+    worker.onmessage = ({ data }) => finish(data, data.error ? new Error(data.error) : null);
+    worker.onerror = () => finish(null, new Error('Audio analysis worker failed'));
+    worker.postMessage({ url: mediaUrlForPath(trackPath), fallback });
+  });
 }
 
-/** Largest file the fallback beat detector will load into memory. */
-const MAX_TRANSIENT_ANALYSIS_BYTES = 256 * 1024 * 1024;
-
 /**
- * Fallback beat detector: Web Audio envelope peak analysis used when
- * Essentia is unavailable. Estimates BPM (if unknown) and the downbeat
- * offset by scoring candidate beat-grid phases against detected transients.
- * @param {string} trackPath - Absolute path of the audio file.
- * @param {number|null} knownBpm - BPM from tags/Essentia, if already known.
- * @returns {Promise<{bpm: number, beatOffset: number}>}
- * @throws {Error} When the file cannot be fetched or decoded.
+ * Fallback beat detector: envelope peak analysis used when Essentia is
+ * unavailable. Estimates BPM and downbeat offset from detected transients.
  */
 async function runTransientAnalysis(trackPath, knownBpm) {
-  const secureUrl = mediaUrlForPath(trackPath);
-  const response = await fetch(secureUrl);
-  if (!response.ok) throw new Error(`Fetch failed with status ${response.status}`);
-  // Decoding needs the whole file in memory (several times its size once
-  // decoded), so refuse very large files instead of exhausting RAM.
-  const declaredSize = Number(response.headers.get('content-length')) || 0;
-  if (declaredSize > MAX_TRANSIENT_ANALYSIS_BYTES) {
-    throw new Error(`File too large for fallback beat analysis (${Math.round(declaredSize / 1048576)} MB)`);
-  }
-  
-  const arrayBuffer = await response.arrayBuffer();
-  const audioBuffer = await decodeAudioDataWithFallback(arrayBuffer);
-  
-  const sampleRate = audioBuffer.sampleRate;
-  const channelData = audioBuffer.getChannelData(0);
-  const duration = Math.min(audioBuffer.duration, 30);
-  
+  const { samples: channelData, sampleRate } = await decodeAnalysisWindows(trackPath, true);
+  const duration = channelData.length / sampleRate;
+
   const stepSeconds = 0.01;
   const stepSamples = Math.floor(sampleRate * stepSeconds);
   const numSteps = Math.floor(duration / stepSeconds);

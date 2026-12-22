@@ -14,7 +14,7 @@ Your Own Personal DJ is a premium desktop audio player built on Electron and the
 ## Key Features
 
 - **Local Audio Analysis (Essentia.js)**: Uses a locally running **Essentia.js** WebAssembly engine to analyze the actual audio waveform — not just the file's text tags. It extracts true BPM (`RhythmExtractor2013`), musical key/scale (`KeyExtractor`), beat positions, and derives a mood tag from the measured tempo, key mode, and loudness. All analysis runs on-device; nothing is uploaded.
-- **Advanced Transient Downbeat Matching**: Determines the exact downbeat offset (`BeatOffset`) of each track from Essentia's detected beat positions, with a built-in Web Audio API envelope peak-detector as a fallback if analysis is unavailable.
+- **Advanced Transient Downbeat Matching**: Determines the exact downbeat offset (`BeatOffset`) of each track from Essentia's detected beat positions, with a built-in envelope peak detector as a fallback if analysis is unavailable.
 - **Seamless DJ Transitions**:
   - **Tempo Matching**: Matches the tempo of the incoming song to the outgoing song by adjusting its playback speed (`playbackRate`) within a +/- 15% range.
   - **Phase Alignment**: Automatically computes the cue point of the incoming track to align its beats mathematically with the outgoing track's beat grid, preventing tempo clashing or "double beats."
