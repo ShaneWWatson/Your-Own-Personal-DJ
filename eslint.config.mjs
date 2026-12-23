@@ -2,11 +2,11 @@
  * @file ESLint flat configuration for Your Own Personal DJ.
  *
  * The project spans three JavaScript environments, each declared explicitly:
- *  - main.js / preload.js / discord-rpc.js / lastfm.js / folder-access.js → Electron main process (Node.js, CommonJS)
- *  - media-url.js                → shared by main (require) and renderers (<script>)
+ *  - main.js / preload.js / discord-rpc.js / lastfm.js / folder-access.js / scripts/*.js → Electron main process & build scripts (Node.js, CommonJS)
+ *  - media-url.js / lib/*.js     → shared by main (require) and renderers (<script>)
  *  - test/*.js                   → node:test unit tests (Node.js, CommonJS)
  *  - renderer.js / audio-renderer.js → Browser renderer (classic scripts)
- *  - audio-analysis-worker.js    → Web Worker (ES module)
+ *  - audio-analysis-worker.js / lib/*.mjs → Web Worker / ES modules
  *
  * Run with: npm run lint
  */
@@ -15,10 +15,10 @@ import js from '@eslint/js';
 export default [
   js.configs.recommended,
   {
-    ignores: ['dist/**', 'node_modules/**', 'out/**']
+    ignores: ['dist/**', 'node_modules/**', 'out/**', '.worktrees/**', '.superpowers/**']
   },
   {
-    files: ['main.js', 'preload.js', 'discord-rpc.js', 'lastfm.js', 'folder-access.js', 'test/**/*.js'],
+    files: ['main.js', 'preload.js', 'discord-rpc.js', 'lastfm.js', 'folder-access.js', 'scripts/**/*.js', 'test/**/*.js'],
     languageOptions: {
       ecmaVersion: 2024,
       sourceType: 'commonjs',
@@ -79,6 +79,30 @@ export default [
       globals: {
         URL: 'readonly',
         module: 'writable'
+      }
+    }
+  },
+  {
+    files: ['lib/*.js'],
+    languageOptions: {
+      ecmaVersion: 2024,
+      sourceType: 'script',
+      globals: {
+        module: 'writable',
+        require: 'readonly',
+        Buffer: 'readonly',
+        atob: 'readonly',
+        console: 'readonly'
+      }
+    }
+  },
+  {
+    files: ['lib/*.mjs'],
+    languageOptions: {
+      ecmaVersion: 2024,
+      sourceType: 'module',
+      globals: {
+        Float32Array: 'readonly'
       }
     }
   },

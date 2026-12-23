@@ -50,10 +50,12 @@ test('Linux paths round-trip', () => {
 });
 
 test('app page URLs built by main.js resolve to the app folder', () => {
-  const { pathToFileURL } = require('node:url');
-  const page = pathToFileURL('/home/user/Your Own Personal DJ/index.html').toString().replace('file:', 'app-media:');
-  assert.equal(parseMediaUrl(chromiumParse(page), { platform: 'linux' }).filePath,
+  const linuxPage = 'app-media:///home/user/Your%20Own%20Personal%20DJ/index.html';
+  assert.equal(parseMediaUrl(chromiumParse(linuxPage), { platform: 'linux' }).filePath,
     '/home/user/Your Own Personal DJ/index.html');
+  const winPage = 'app-media:///C:/Program%20Files/YOPDJ/index.html';
+  assert.equal(parseMediaUrl(chromiumParse(winPage), { platform: 'win32' }).filePath,
+    'C:/Program Files/YOPDJ/index.html');
 });
 
 test('album art URLs are recognised on every platform', () => {

@@ -29,7 +29,7 @@ test('isInside: POSIX paths', () => {
 
 test('first sync after upgrade adopts the saved folders', () => {
   const { dir, store } = tempStore();
-  const fa = createFolderAccess(store, 'linux');
+  const fa = createFolderAccess(store, process.platform);
   const music = path.join(dir, 'Music');
   fs.mkdirSync(music);
   const res = fa.syncFolders([music]);
@@ -37,12 +37,12 @@ test('first sync after upgrade adopts the saved folders', () => {
   assert.equal(fa.canModify(path.join(music, 'song.mp3')), true);
   assert.equal(fa.canModify('/etc/hosts'), false);
   // Persisted: a fresh instance sees the same list
-  assert.deepEqual(createFolderAccess(store, 'linux').list(), [music]);
+  assert.deepEqual(createFolderAccess(store, process.platform).list(), [music]);
 });
 
 test('later syncs reject folders that were never picked', () => {
   const { dir, store } = tempStore();
-  const fa = createFolderAccess(store, 'linux');
+  const fa = createFolderAccess(store, process.platform);
   const music = path.join(dir, 'Music');
   fs.mkdirSync(music);
   fa.syncFolders([music]);
@@ -53,7 +53,7 @@ test('later syncs reject folders that were never picked', () => {
 
 test('picked folders are allowed; removed folders lose access', () => {
   const { dir, store } = tempStore();
-  const fa = createFolderAccess(store, 'linux');
+  const fa = createFolderAccess(store, process.platform);
   const a = path.join(dir, 'A');
   const b = path.join(dir, 'B');
   fs.mkdirSync(a);
@@ -68,10 +68,10 @@ test('picked folders are allowed; removed folders lose access', () => {
 
 test('upgrade adoption skips the filesystem root and missing folders', () => {
   const { dir, store } = tempStore();
-  const fa = createFolderAccess(store, 'linux');
+  const fa = createFolderAccess(store, process.platform);
   const music = path.join(dir, 'Music');
   fs.mkdirSync(music);
-  const res = fa.syncFolders(['/', path.join(dir, 'missing'), music]);
+  const res = fa.syncFolders([path.parse(dir).root, path.join(dir, 'missing'), music]);
   assert.deepEqual(res.allowed, [music]);
   assert.equal(fa.canModify('/etc/hosts'), false);
 });
