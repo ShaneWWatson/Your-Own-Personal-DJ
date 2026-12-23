@@ -10,21 +10,6 @@
  * @copyright 2026 Shane W Watson
  */
 
-/**
- * Escape a string for safe interpolation into HTML templates (DOM-XSS guard).
- * @param {*} str - Any value; null/undefined become an empty string.
- * @returns {string} HTML-safe text.
- */
-function escapeHtml(str) {
-  if (str === null || str === undefined) return '';
-  return String(str)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#039;');
-}
-
 // State Management
 let state = {
   library: [],
@@ -1121,34 +1106,6 @@ function isAlbumArtValid(art) {
   } catch {
     return false; // base64 itself is corrupt
   }
-}
-
-// Genre labels that describe non-music content. Podcast/audiobook tools stamp
-// these onto plain music files often enough that they carry no signal for the
-// DJ engine — treat them as Unknown so classification falls back to the audio.
-// (Kept in sync with the copy in main.js.)
-const NON_MUSIC_GENRES = ['podcast', 'audiobook', 'audio book', 'speech', 'spoken word', 'spoken'];
-
-/**
- * Reduce multi-genre tag dumps ("Rock;Pop;Dance/Electronic;...") to the first
- * listed genre, discard unusable labels (raw ID3v1 numeric codes, non-music
- * categories), and cap runaway lengths. Returns 'Unknown' for anything
- * without signal. (Kept in sync with the copy in main.js.)
- */
-function cleanGenre(val) {
-  if (val === null || val === undefined) return 'Unknown';
-  let g = String(val).replace(/\0/g, '').trim();
-  if (!g) return 'Unknown';
-
-  const first = g.split(/[;,|/•·]+/)[0].trim();
-  if (first) g = first;
-  // Raw ID3v1 genre indexes ("186", "(17)") that reached us untranslated say
-  // nothing useful — let the audio analysis classify the track instead.
-  if (/^\(?\d{1,3}\)?$/.test(g)) return 'Unknown';
-  if (NON_MUSIC_GENRES.includes(g.toLowerCase())) return 'Unknown';
-  if (g.length > 48) g = g.slice(0, 48).trim();
-
-  return g || 'Unknown';
 }
 
 /**
@@ -3518,21 +3475,9 @@ function sanitizeLibraryTrack(track) {
     track.bpm = (!isNaN(n) && n >= 20 && n <= 300) ? n : null;
   }
 
-  // Key: normalise to "Note Maj/Min" — mirrors the main-process normalizeKey logic
+  // Key: normalise to "Note Maj/Min" via shared helper in lib/metadata.js
   if (track.key) {
-    let s = String(track.key).trim().replace(/\/.*$/, '').trim();
-    let m;
-    m = s.match(/^([A-G][#b]?)\s+(Maj|Min)$/i);
-    if (m) { track.key = `${m[1]} ${m[2][0].toUpperCase() + m[2].slice(1).toLowerCase()}`; }
-    else if ((m = s.match(/^([A-G][#b]?)\s+(major|minor)$/i))) {
-      track.key = `${m[1]} ${m[2].toLowerCase() === 'minor' ? 'Min' : 'Maj'}`;
-    } else if ((m = s.match(/^([A-G][#b]?)m$/i))) {
-      track.key = `${m[1]} Min`;
-    } else if ((m = s.match(/^([A-G][#b]?)$/i))) {
-      track.key = `${m[1]} Maj`;
-    } else {
-      track.key = null; // unrecognised — Essentia will re-analyse
-    }
+    track.key = normalizeKey(track.key);
   }
 
   // Text fields: strip null bytes and collapse blank values to sensible defaults

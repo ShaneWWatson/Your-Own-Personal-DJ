@@ -67,7 +67,12 @@ export default [
         Uint8Array: 'readonly',
         // from media-url.js, loaded before these scripts
         mediaUrlForPath: 'readonly',
-        artUrlForPath: 'readonly'
+        artUrlForPath: 'readonly',
+        // from lib/metadata.js, loaded before these scripts
+        escapeHtml: 'readonly',
+        cleanGenre: 'readonly',
+        normalizeKey: 'readonly',
+        NON_MUSIC_GENRES: 'readonly'
       }
     }
   },

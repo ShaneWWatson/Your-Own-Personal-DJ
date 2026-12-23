@@ -26,6 +26,20 @@ const { Readable } = require('stream');
 const Anthropic = require('@anthropic-ai/sdk');
 const DiscordIPCClient = require('./discord-rpc');
 const { parseMediaUrl } = require('./media-url');
+const {
+  escapeHtml,
+  sanitizeText,
+  cleanGenre,
+  normalizeBpm,
+  normalizeKey,
+  sanitizeImageMime,
+  parseReplaygainDb,
+  parseReplaygainPeak,
+  findReplaygainNativeTag,
+  findNativeTag,
+  normalizeLyricsValue,
+  markdownToLibrary
+} = require('./lib/metadata');
 const { createFolderAccess } = require('./folder-access');
 const lastfm = require('./lastfm');
 const http = require('http');
@@ -100,43 +114,12 @@ ipcMain.on('debug-log', (event, line) => {
   if (typeof line === 'string') writeDebugLog(line);
 });
 
-/**
- * Escape a string for safe interpolation into HTML served by the local OAuth
- * callback pages (values like error params and usernames come from outside).
- * @param {*} str - Any value; null/undefined become an empty string.
- * @returns {string} HTML-safe text.
- */
-function escapeHtml(str) {
-  if (str === null || str === undefined) return '';
-  return String(str)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#039;');
-}
-
 const HEALTH_AUDIO_EXTS = ['.mp3', '.wav', '.m4a', '.flac', '.ogg', '.wma'];
-const SAFE_IMAGE_MIMES = new Set([
-  'image/jpeg',
-  'image/png',
-  'image/gif',
-  'image/webp',
-  'image/bmp',
-  'image/avif'
-]);
 const OAUTH_HTML_HEADERS = {
   'Content-Type': 'text/html; charset=utf-8',
   'X-Content-Type-Options': 'nosniff',
   'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'"
 };
-
-function sanitizeImageMime(rawFormat) {
-  let mime = (rawFormat || 'image/jpeg').toLowerCase().trim();
-  if (!mime.includes('/')) mime = 'image/' + mime;
-  if (mime === 'image/jpg') mime = 'image/jpeg';
-  return SAFE_IMAGE_MIMES.has(mime) ? mime : 'image/jpeg';
-}
 
 function safeEqualStrings(a, b) {
   if (typeof a !== 'string' || typeof b !== 'string' || !a || !b) return false;
@@ -686,24 +669,6 @@ async function classifyBatchAnthropic(userText) {
 
 // path → lyrics string, or null when the file has no usable lyrics tag
 const lyricsCache = new Map();
-
-function normalizeLyricsValue(value) {
-  // music-metadata exposes common.lyrics as an array whose entries are either
-  // plain strings or ILyricsTag objects ({ text, syncText, ... }) depending on
-  // the tag format. Flatten whatever shape arrives into one plain string.
-  if (!value) return null;
-  const parts = [];
-  const entries = Array.isArray(value) ? value : [value];
-  for (const entry of entries) {
-    if (typeof entry === 'string') parts.push(entry);
-    else if (entry && typeof entry.text === 'string') parts.push(entry.text);
-    else if (entry && Array.isArray(entry.syncText)) {
-      parts.push(entry.syncText.map(s => s && s.text ? s.text : '').join('\n'));
-    }
-  }
-  const joined = parts.join('\n').replace(/\0/g, '').trim();
-  return joined.length >= 20 ? joined : null; // ignore junk/empty tags
-}
 
 async function getLyricsForPath(filePath) {
   if (typeof filePath !== 'string' || !HEALTH_AUDIO_EXTS.includes(path.extname(filePath).toLowerCase())) {
@@ -1333,139 +1298,6 @@ async function getAudioFiles(dirPath, filesList = []) {
   return filesList;
 }
 
-// --- Metadata sanitization helpers ---
-
-/**
- * Strip null bytes and trim; return fallback for blank/missing values.
- * @param {*} val - Raw tag value.
- * @param {string} [fallback=''] - Returned when the cleaned value is empty.
- * @returns {string}
- */
-function sanitizeText(val, fallback = '') {
-  if (val === null || val === undefined) return fallback;
-  const cleaned = String(val).replace(/\0/g, '').trim();
-  return cleaned || fallback;
-}
-
-// Genre labels that describe non-music content. Podcast/audiobook tools stamp
-// these onto plain music files often enough that they carry no signal for the
-// DJ engine — treat them as Unknown so classification falls back to the audio.
-// (Kept in sync with the copy in renderer.js.)
-const NON_MUSIC_GENRES = ['podcast', 'audiobook', 'audio book', 'speech', 'spoken word', 'spoken'];
-
-// Reduce multi-genre tag dumps ("Rock;Pop;Dance/Electronic;...") — some files
-// carry 128+ characters spanning many genres — down to the first listed genre,
-// discard unusable labels (raw ID3v1 numeric codes, non-music categories), and
-// cap runaway lengths. Returns 'Unknown' for anything without signal.
-// (Kept in sync with the copy in renderer.js.)
-function cleanGenre(val) {
-  let g = sanitizeText(val, '');
-  if (!g) return 'Unknown';
-  const first = g.split(/[;,|/•·]+/)[0].trim();
-  if (first) g = first;
-  // Raw ID3v1 genre indexes ("186", "(17)") that reached us untranslated say
-  // nothing useful — let the audio analysis classify the track instead.
-  if (/^\(?\d{1,3}\)?$/.test(g)) return 'Unknown';
-  if (NON_MUSIC_GENRES.includes(g.toLowerCase())) return 'Unknown';
-  if (g.length > 48) g = g.slice(0, 48).trim();
-  return g || 'Unknown';
-}
-
-/**
- * Accept any common BPM representation and return a plain integer, or null.
- * Handles "128 BPM", "~128", "128.7", "0", out-of-range values, NaN, etc.
- * @param {*} val - Raw BPM tag value.
- * @returns {number|null} Integer BPM in the 20–300 range, or null.
- */
-function normalizeBpm(val) {
-  if (val === null || val === undefined) return null;
-  const parsed = parseInt(String(val).replace(/[^0-9]/g, ''), 10);
-  if (isNaN(parsed) || parsed < 20 || parsed > 300) return null;
-  return parsed;
-}
-
-// Normalise the many key formats music apps write into the consistent
-// "Note Maj/Min" form this app uses (e.g. "Am" → "A Min",
-// "C# major" → "C# Maj", "Bb" → "Bb Maj", "Am/C" → "A Min").
-// Returns null for unrecognised formats — Essentia analysis fills those in.
-function normalizeKey(val) {
-  if (!val) return null;
-  let s = String(val).trim().replace(/\/.*$/, '').trim(); // strip slash-chord bass note
-
-  let m;
-  // Already in app format: "A Maj" / "A Min"
-  m = s.match(/^([A-G][#b]?)\s+(Maj|Min)$/i);
-  if (m) return `${m[1]} ${m[2][0].toUpperCase() + m[2].slice(1).toLowerCase()}`;
-
-  // Long form: "A major" / "Bb minor"
-  m = s.match(/^([A-G][#b]?)\s+(major|minor)$/i);
-  if (m) return `${m[1]} ${m[2].toLowerCase() === 'minor' ? 'Min' : 'Maj'}`;
-
-  // Short minor: "Am", "C#m", "Bbm"
-  m = s.match(/^([A-G][#b]?)m$/i);
-  if (m) return `${m[1]} Min`;
-
-  // Bare note — assume major: "A", "C#", "Bb"
-  m = s.match(/^([A-G][#b]?)$/i);
-  if (m) return `${m[1]} Maj`;
-
-  return null; // unrecognised — let Essentia determine it
-}
-
-// --- ReplayGain helpers ---
-
-// Search native tag blocks for a ReplayGain entry. Handles ID3v2 TXXX frames
-// (MP3) and plain key=value tags (FLAC/Vorbis, APEv2, etc.).
-function findReplaygainNativeTag(metadata, descKey) {
-  const upper = descKey.toUpperCase();
-  for (const nativeType of Object.keys(metadata.native || {})) {
-    const tags = metadata.native[nativeType];
-    if (!Array.isArray(tags)) continue;
-    for (const tag of tags) {
-      // ID3v2 TXXX: { id: 'TXXX', value: { description: '...', text: '...' } }
-      if (tag.id === 'TXXX' && tag.value &&
-          String(tag.value.description || '').toUpperCase() === upper) {
-        return tag.value.text ?? tag.value.value ?? null;
-      }
-      // Vorbis / APEv2 / generic: { id: 'REPLAYGAIN_TRACK_GAIN', value: '-3.24 dB' }
-      if (String(tag.id || '').toUpperCase() === upper) {
-        return tag.value;
-      }
-    }
-  }
-  return null;
-}
-
-// Parse a ReplayGain dB string or number ("-3.24 dB", "+2.0", 3.24, …)
-// into a rounded float, rejecting clearly invalid values.
-function parseReplaygainDb(val) {
-  if (val === null || val === undefined) return null;
-  const m = String(val).match(/([+-]?\d+\.?\d*)/);
-  if (!m) return null;
-  const n = parseFloat(m[1]);
-  if (isNaN(n) || n < -51 || n > 51) return null;
-  return parseFloat(n.toFixed(2));
-}
-
-// Parse a ReplayGain peak value (linear amplitude, typically 0–1).
-function parseReplaygainPeak(val) {
-  if (val === null || val === undefined) return null;
-  const n = parseFloat(String(val));
-  if (isNaN(n) || n <= 0 || n > 2) return null;
-  return parseFloat(n.toFixed(6));
-}
-
-function findNativeTag(metadata, tagId) {
-  for (const nativeType of Object.keys(metadata.native || {})) {
-    const tags = metadata.native[nativeType];
-    if (Array.isArray(tags)) {
-      const match = tags.find(t => t.id === tagId);
-      if (match) return match.value;
-    }
-  }
-  return null;
-}
-
 // Scanning handler
 // Keep the approved-folder list in step with the folders shown in the UI.
 ipcMain.handle('sync-music-folders', (event, folders) => {
@@ -1993,99 +1825,6 @@ ipcMain.handle('repair-file', async (event, filePath) => {
     return { success: false, reason: err.message, code: err.code };
   }
 });
-
-/**
- * Parse the legacy Markdown library format back into structured data
- * (used once, to migrate pre-IndexedDB libraries).
- * @param {string} mdString - Contents of a legacy library.md file.
- * @returns {{folders: string[], library: object[]}}
- */
-function markdownToLibrary(mdString) {
-  const lines = mdString.split(/\r?\n/);
-  const folders = [];
-  const library = [];
-  
-  let inFoldersSection = false;
-  let inTracksSection = false;
-  
-  for (const line of lines) {
-    const trimmed = line.trim();
-    if (!trimmed) continue;
-    
-    if (trimmed.startsWith('## Scanned Folders')) {
-      inFoldersSection = true;
-      inTracksSection = false;
-      continue;
-    }
-    if (trimmed.startsWith('## Track Database')) {
-      inFoldersSection = false;
-      inTracksSection = true;
-      continue;
-    }
-    if (trimmed.startsWith('#') || (trimmed.startsWith('###') && !inTracksSection && !inFoldersSection)) {
-      inFoldersSection = false;
-      inTracksSection = false;
-      continue;
-    }
-    
-    if (inFoldersSection) {
-      if (trimmed.startsWith('- ')) {
-        folders.push(trimmed.slice(2).trim());
-      }
-      continue;
-    }
-    
-    if (inTracksSection) {
-      if (trimmed.startsWith('|') && !trimmed.includes('---') && !trimmed.toLowerCase().includes('title | artist')) {
-        const cols = trimmed.split('|').map(c => c.trim());
-        if (cols.length >= 11) {
-          const hasMood = cols.length >= 13;
-          const hasBeatOffset = cols.length >= 12;
-          
-          let mood = null;
-          let beatOffset = null;
-          let duration;
-          let format;
-          let pathVal;
-          
-          if (hasMood) {
-            mood = cols[7] || null;
-            beatOffset = cols[8] ? parseFloat(cols[8]) : null;
-            duration = cols[9] ? parseFloat(cols[9]) : 0;
-            format = cols[10] || 'mp3';
-            pathVal = cols[11].replace(/\\\|/g, '|');
-          } else if (hasBeatOffset) {
-            beatOffset = cols[7] ? parseFloat(cols[7]) : null;
-            duration = cols[8] ? parseFloat(cols[8]) : 0;
-            format = cols[9] || 'mp3';
-            pathVal = cols[10].replace(/\\\|/g, '|');
-          } else {
-            duration = cols[7] ? parseFloat(cols[7]) : 0;
-            format = cols[8] || 'mp3';
-            pathVal = cols[9].replace(/\\\|/g, '|');
-          }
-          
-          const track = {
-            title: cols[1].replace(/\\\|/g, '|'),
-            artist: cols[2].replace(/\\\|/g, '|'),
-            album: cols[3].replace(/\\\|/g, '|'),
-            genre: cols[4].replace(/\\\|/g, '|'),
-            bpm: cols[5] ? parseInt(cols[5]) : null,
-            key: cols[6] || null,
-            mood: mood,
-            beatOffset: beatOffset,
-            duration: duration,
-            format: format,
-            path: pathVal
-          };
-          library.push(track);
-        }
-      }
-    }
-  }
-  
-  return { folders, library };
-}
 
 ipcMain.handle('load-library', async (event) => {
   if (!isTrustedSender(event)) return null;
