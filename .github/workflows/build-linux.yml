@@ -17,10 +17,15 @@ on:
       - package.json
       - package-lock.json
       - scripts/**
+      - lib/**
       - .github/workflows/build-linux.yml
 
 permissions:
   contents: read
+
+concurrency:
+  group: build-linux-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:

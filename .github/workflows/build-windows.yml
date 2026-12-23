@@ -1,0 +1,66 @@
+# Builds the Windows version of Your Own Personal DJ on GitHub's Windows runners.
+#
+# How to use: GitHub → Actions → "Build Windows app" → Run workflow, then
+# download the YourOwnPersonalDJ-win-x64 zip artifact.
+name: Build Windows app
+
+on:
+  workflow_dispatch:
+  # Also build automatically when a pull request changes packaging or shared lib,
+  # so a broken Windows build is caught before merge.
+  pull_request:
+    paths:
+      - package.json
+      - package-lock.json
+      - scripts/**
+      - lib/**
+      - .github/workflows/build-windows.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        # Must run on Windows so node-llama-cpp installs its Windows binaries.
+        run: npm ci
+
+      - name: Package the app
+        run: npm run build:win
+
+      - name: Verify build output
+        shell: pwsh
+        run: |
+          $required = @(
+            'dist/win/Your Own Personal DJ-win32-x64/Your Own Personal DJ.exe',
+            'dist/win/Your Own Personal DJ-win32-x64/resources/app.asar',
+            'dist/win/Your Own Personal DJ-win32-x64/resources/app.asar.unpacked/node_modules/node-llama-cpp'
+          )
+          foreach ($path in $required) {
+            if (-not (Test-Path -Path $path)) {
+              Write-Error "Missing expected build artifact: $path"
+              exit 1
+            }
+          }
+
+      - name: Zip the app bundle
+        shell: pwsh
+        run: Compress-Archive -Path "dist/win/Your Own Personal DJ-win32-x64" -DestinationPath "dist/win/YourOwnPersonalDJ-win-x64.zip" -Force
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: YourOwnPersonalDJ-win-x64
+          path: dist/win/YourOwnPersonalDJ-win-x64.zip
