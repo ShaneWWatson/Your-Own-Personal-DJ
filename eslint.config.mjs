@@ -91,7 +91,11 @@ export default [
         detectColdEnding: 'readonly',
         stripId3v2: 'readonly',
         isAlbumArtValid: 'readonly',
-        sanitizeLibraryTrack: 'readonly'
+        sanitizeLibraryTrack: 'readonly',
+        // from lib/audio-math.js, loaded before audio-renderer.js
+        computeNormalizationGain: 'readonly',
+        computeTempoMatchRate: 'readonly',
+        computeBeatAlignedCue: 'readonly'
       }
     }
   },

@@ -57,44 +57,8 @@ masterGain.gain.value = masterVolume;
 let activeGainNode = gainA;
 let inactiveGainNode = gainB;
 
-const TARGET_RMS = 0.12;
-const PEAK_HEADROOM = 1.25; // allow modest peak overs — the limiter catches them
-
-/**
- * Compute a linear gain multiplier for track normalization.
- *
- * The app's own measured loudness (RMS, from analysis) is ALWAYS preferred,
- * because every track in the library is measured with the same method — one
- * consistent reference level. ReplayGain tags written by other programs are
- * only used as an interim value before our analysis has run; they reference
- * a different loudness standard and previously caused tracks to sit at very
- * different volumes depending on which path they happened to take.
- */
-function computeNormalizationGain(track) {
-    if (!track) return 1.0;
-
-    let factor = null;
-
-    // 1. Our own measured loudness — the consistent, library-wide reference
-    if (track.loudness != null && track.loudness > 0) {
-        factor = TARGET_RMS / track.loudness;
-    }
-    // 2. Interim fallback: ReplayGain tags from the file (until analysis runs)
-    else if (track.replaygainTrackGain != null) {
-        factor = Math.pow(10, track.replaygainTrackGain / 20);
-    }
-
-    if (factor === null) return 1.0;
-
-    // Peak cap with headroom. The old hard cap (1.0 / peak) silently blocked
-    // quiet-but-fully-peaked recordings from ever being boosted; with the
-    // limiter in the chain we can safely allow some overshoot.
-    if (track.replaygainTrackPeak != null && track.replaygainTrackPeak > 0) {
-        factor = Math.min(factor, PEAK_HEADROOM / track.replaygainTrackPeak);
-    }
-
-    return Math.max(0.1, Math.min(5.0, factor));
-}
+// Normalization, tempo-match, and beat-aligned cue helpers come from
+// lib/audio-math.js (loaded before this script).
 
 /**
  * Send a playback event to the UI process via the main-process broker.
@@ -449,17 +413,11 @@ function startCrossfade(nextTrack) {
 
     const currentBpm = currentTrack?.bpm || 100;
     const currentOffset = currentTrack?.beatOffset || 0;
-
-    let nextBpm = nextTrack.bpm || 100;
-    let nextOffset = nextTrack.beatOffset;
-
-    if (nextOffset === undefined || nextOffset === null) {
-        nextOffset = 0;
-    }
+    const nextBpm = nextTrack.bpm || 100;
+    const nextOffset = nextTrack.beatOffset ?? 0;
 
     // Calculate tempo alignment (playbackRate)
-    const playbackRateIn = currentBpm / nextBpm;
-    const clampedPlaybackRateIn = Math.max(0.85, Math.min(1.15, playbackRateIn));
+    const clampedPlaybackRateIn = computeTempoMatchRate(currentBpm, nextBpm);
 
     sendEvent('log', {
         message: `Tempo matching: Outgoing BPM: ${currentBpm}, Incoming BPM: ${nextBpm}. Setting incoming playbackRate to ${clampedPlaybackRateIn.toFixed(3)}`,
@@ -476,17 +434,15 @@ function startCrossfade(nextTrack) {
     }
 
     // Calculate phase alignment (beat synchronization)
-    const T_beat_in = 60 / nextBpm;
-    const mod = (n, m) => ((n % m) + m) % m;
-
-    // Calculate the current beat-phase of the outgoing song
-    const tOut = activePlayer.currentTime;
-    const elapsedSinceLastBeatOut = mod(tOut - currentOffset, 60 / currentBpm);
-    const phaseRatioOut = elapsedSinceLastBeatOut / (60 / currentBpm);
-
-    // Align the incoming song to the same beat-phase
     // We add a tiny 50ms buffer to account for the play() execution overhead
-    let startIn = mod(nextOffset + (phaseRatioOut * T_beat_in) + 0.050, T_beat_in);
+    const startIn = computeBeatAlignedCue({
+        currentTimeOut: activePlayer.currentTime,
+        currentBpm,
+        currentOffset,
+        nextBpm,
+        nextOffset,
+        bufferSec: 0.050
+    });
 
     inactivePlayer.currentTime = startIn;
     sendEvent('log', {
