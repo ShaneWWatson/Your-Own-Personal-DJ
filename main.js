@@ -119,6 +119,7 @@ function writeDebugLog(line) {
 writeDebugLog('=== Your Own Personal DJ session started ===');
 
 ipcMain.on('debug-log', (event, line) => {
+  if (!isTrustedSender(event)) return;
   if (typeof line === 'string') writeDebugLog(line);
 });
 
@@ -504,15 +505,18 @@ function lfmAccumulatePlayTime() {
 
 async function lfmScrobbleCurrent() {
   if (!lfmCurrentTrack || !lastfmConfig.enabled || !lastfmConfig.sessionKey) return;
+  const track = lfmCurrentTrack;
+  const startTimeSec = lfmTrackStartTimeSec;
   lfmAccumulatePlayTime();
+  const playedSec = lfmPlayedSec;
   try {
-    const result = await lastfm.scrobble(lfmCurrentTrack, lfmTrackStartTimeSec, lfmPlayedSec, lastfmConfig);
+    const result = await lastfm.scrobble(track, startTimeSec, playedSec, lastfmConfig);
     if (result.scrobbled) {
-      writeDebugLog(`[lastfm] Scrobbled: ${lfmCurrentTrack.artist} — ${lfmCurrentTrack.title}`);
+      writeDebugLog(`[lastfm] Scrobbled: ${track.artist} — ${track.title}`);
       if (mainWindow && !mainWindow.isDestroyed()) {
         mainWindow.webContents.send('audio-player-event', {
           event: 'log',
-          data: { message: `Last.fm: scrobbled "${lfmCurrentTrack.title}" by ${lfmCurrentTrack.artist}.`, type: 'info' }
+          data: { message: `Last.fm: scrobbled "${track.title}" by ${track.artist}.`, type: 'info' }
         });
       }
     } else {
@@ -742,10 +746,18 @@ function aiStatusSnapshot() {
   };
 }
 
-ipcMain.handle('ai-get-status', () => aiStatusSnapshot());
+ipcMain.handle('ai-get-status', (event) => {
+  if (!isTrustedSender(event)) {
+    return { provider: 'local', model: AI_DEFAULT_MODEL, localModelReady: false, downloading: false, configured: false };
+  }
+  return aiStatusSnapshot();
+});
 
 // The real version from package.json, shown in Settings.
-ipcMain.handle('get-app-version', () => app.getVersion());
+ipcMain.handle('get-app-version', (event) => {
+  if (!isTrustedSender(event)) return null;
+  return app.getVersion();
+});
 
 ipcMain.handle('ai-set-config', async (event, config) => {
   if (!isTrustedSender(event)) return { ok: false, error: 'unauthorized' };
@@ -1117,7 +1129,8 @@ app.whenReady().then(() => {
         '.wav': 'audio/wav',
         '.m4a': 'audio/mp4',
         '.flac': 'audio/flac',
-        '.ogg': 'audio/ogg'
+        '.ogg': 'audio/ogg',
+        '.wma': 'audio/x-ms-wma'
       };
       const contentType = mimeTypes[ext] || 'application/octet-stream';
       
@@ -1189,6 +1202,7 @@ app.whenReady().then(() => {
 });
 
 app.on('window-all-closed', function () {
+  discordClient.disconnect();
   app.exit(0);
 });
 
@@ -1207,6 +1221,7 @@ process.on('SIGTERM', () => {
 
 // Broker to forward commands from GUI window to Audio window
 ipcMain.on('to-audio-player', (event, data) => {
+  if (!isTrustedSender(event)) return;
   if (audioWindow && !audioWindow.isDestroyed()) {
     audioWindow.webContents.send('audio-player-command', data);
   }
@@ -1214,6 +1229,7 @@ ipcMain.on('to-audio-player', (event, data) => {
 
 // Broker to forward events from Audio window to GUI window
 ipcMain.on('from-audio-player', (event, data) => {
+  if (!isTrustedSender(event)) return;
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send('audio-player-event', data);
   }
@@ -1268,7 +1284,8 @@ ipcMain.handle('select-folder', async (event) => {
 });
 
 // Default Music Folder
-ipcMain.handle('get-system-music-folder', () => {
+ipcMain.handle('get-system-music-folder', (event) => {
+  if (!isTrustedSender(event)) return null;
   try {
     const musicDir = normalizePath(app.getPath('music'));
     folderAccess.approve(musicDir);
@@ -1474,10 +1491,12 @@ ipcMain.handle('write-tags', async (event, payload) => {
       }
 
       if (albumArtBase64) {
+        const mimeMatch = albumArtBase64.match(/^data:([^;,]+);base64,/i);
+        const mime = sanitizeImageMime(mimeMatch ? mimeMatch[1] : 'image/jpeg');
         const base64Data = albumArtBase64.split(',')[1] || albumArtBase64;
         const imageBuffer = Buffer.from(base64Data, 'base64');
         tags.image = {
-          mime: "image/jpeg",
+          mime,
           type: { id: 3, name: "front cover" },
           description: "Album Art extracted by YOP DJ",
           imageBuffer: imageBuffer
@@ -1825,6 +1844,7 @@ ipcMain.handle('discord-authorize', async (event, config) => {
               }
             }
 
+            discordConfig.enabled = true;
             saveDiscordConfig();
 
             res.writeHead(200, OAUTH_HTML_HEADERS);
@@ -1909,7 +1929,7 @@ ipcMain.handle('lastfm-set-config', async (event, config) => {
   if (!config || typeof config !== 'object') return { ok: false, error: 'Invalid configuration' };
   if (typeof config.enabled === 'boolean') lastfmConfig.enabled = config.enabled;
   if (typeof config.apiKey === 'string') lastfmConfig.apiKey = config.apiKey.trim();
-  if (typeof config.apiSecret === 'string' && config.apiSecret !== '••••••••') {
+  if (typeof config.apiSecret === 'string' && config.apiSecret.trim() && config.apiSecret !== '••••••••') {
     lastfmConfig.apiSecret = config.apiSecret.trim();
   }
   saveLastfmConfig();
@@ -1935,7 +1955,7 @@ ipcMain.handle('lastfm-authorize', async (event, config) => {
   if (!isTrustedSender(event)) return { ok: false, error: 'Unauthorized' };
   if (!config || typeof config !== 'object') return { ok: false, error: 'Invalid configuration' };
   if (typeof config.apiKey === 'string') lastfmConfig.apiKey = config.apiKey.trim();
-  if (typeof config.apiSecret === 'string' && config.apiSecret !== '••••••••') {
+  if (typeof config.apiSecret === 'string' && config.apiSecret.trim() && config.apiSecret !== '••••••••') {
     lastfmConfig.apiSecret = config.apiSecret.trim();
   }
   if (typeof config.enabled === 'boolean') lastfmConfig.enabled = config.enabled;
@@ -1994,6 +2014,7 @@ ipcMain.handle('lastfm-authorize', async (event, config) => {
 
           lastfmConfig.sessionKey = sessionData.session.key;
           lastfmConfig.username = sessionData.session.name;
+          lastfmConfig.enabled = true;
           saveLastfmConfig();
 
           res.writeHead(200, OAUTH_HTML_HEADERS);

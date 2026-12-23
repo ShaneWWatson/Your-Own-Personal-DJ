@@ -25,6 +25,7 @@ let outputDeviceId = 'default';
 let currentTrack = null;
 let crossfadeTriggered = false;
 let crossfadeInterval = null;
+let transitionToken = 0;
 
 // Web Audio API for high-precision normalization (allows gain > 1.0)
 const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
@@ -186,8 +187,37 @@ window.api.onAudioCommand(async (data) => {
     }
 });
 
+/**
+ * Wait until a media element has metadata loaded (readyState >= 1), errors,
+ * or the timeout expires so seeking `currentTime` is not silently ignored.
+ * @param {HTMLAudioElement} player - Audio element to observe.
+ * @param {number} [timeoutMs=3000] - Maximum wait time in milliseconds.
+ * @returns {Promise<void>}
+ */
+function waitForMetadata(player, timeoutMs = 3000) {
+    if (player.readyState >= 1) return Promise.resolve();
+    return new Promise((resolve) => {
+        let settled = false;
+        let timerId = null;
+
+        const finish = () => {
+            if (settled) return;
+            settled = true;
+            if (timerId !== null) clearTimeout(timerId);
+            player.removeEventListener('loadedmetadata', finish);
+            player.removeEventListener('error', finish);
+            resolve();
+        };
+
+        player.addEventListener('loadedmetadata', finish, { once: true });
+        player.addEventListener('error', finish, { once: true });
+        timerId = setTimeout(finish, timeoutMs);
+    });
+}
+
 // Command Executions
 function playTrack(track) {
+    transitionToken++;
     if (crossfadeInterval) clearInterval(crossfadeInterval);
     cancelPendingCold();
     isCrossfading = false;
@@ -269,10 +299,21 @@ function setOutputDevice(deviceId) {
 }
 
 function stopPlayback() {
+    transitionToken++;
     if (crossfadeInterval) clearInterval(crossfadeInterval);
     cancelPendingCold();
     isCrossfading = false;
     crossfadeTriggered = false;
+    currentTrack = null;
+
+    if (audioPlayerA.driftInterval) {
+        clearInterval(audioPlayerA.driftInterval);
+        audioPlayerA.driftInterval = null;
+    }
+    if (audioPlayerB.driftInterval) {
+        clearInterval(audioPlayerB.driftInterval);
+        audioPlayerB.driftInterval = null;
+    }
 
     audioPlayerA.pause();
     audioPlayerA.src = '';
@@ -304,7 +345,8 @@ function cancelPendingCold() {
  * let it play out to its natural end and drop the next track exactly on the
  * ending — the classic DJ move for cold-ending records.
  */
-function startColdTransition(nextTrack) {
+async function startColdTransition(nextTrack) {
+    const myToken = ++transitionToken;
     if (audioCtx.state === 'suspended') audioCtx.resume();
     isCrossfading = true;
     coldPending = true;
@@ -325,14 +367,22 @@ function startColdTransition(nextTrack) {
     incomingPlayer.playbackRate = 1.0;
     incomingPlayer.volume = 1.0; // signal level is controlled by the gain node
     incomingGainNode.gain.setTargetAtTime(0, audioCtx.currentTime, 0.01);
-    incomingPlayer.currentTime = Math.max(0, nextTrack.beatOffset || 0);
     if (outputDeviceId && typeof incomingPlayer.setSinkId === 'function') {
         incomingPlayer.setSinkId(outputDeviceId).catch(err => console.error(`${err.name}: ${err.message}`));
     }
 
+    await waitForMetadata(incomingPlayer);
+    if (myToken !== transitionToken) {
+        return;
+    }
+
+    incomingPlayer.currentTime = Math.max(0, nextTrack.beatOffset || 0);
+
     coldArmedPlayer = outgoingPlayer;
-    coldFireFn = () => {
-        if (!coldPending) return;
+    const fireFn = () => {
+        if (!coldPending || myToken !== transitionToken) {
+            return;
+        }
         cancelPendingCold();
 
         // Swap roles
@@ -349,6 +399,7 @@ function startColdTransition(nextTrack) {
         sendEvent('crossfade-start', { track: nextTrack });
 
         activePlayer.play().then(() => {
+            if (myToken !== transitionToken) return;
             inactivePlayer.pause();
             inactivePlayer.currentTime = 0;
             inactivePlayer.src = '';
@@ -356,20 +407,27 @@ function startColdTransition(nextTrack) {
             isCrossfading = false;
             sendEvent('crossfade-end');
         }).catch(err => {
+            if (myToken !== transitionToken) return;
             isCrossfading = false;
             sendEvent('crossfade-end');
             sendEvent('error', { message: `Playback error: ${err.message}`, path: nextTrack.path });
         });
     };
+    coldFireFn = fireFn;
 
-    outgoingPlayer.addEventListener('ended', coldFireFn);
+    if (outgoingPlayer.ended) {
+        fireFn();
+        return;
+    }
+
+    outgoingPlayer.addEventListener('ended', fireFn);
 
     // Fallback: if 'ended' never arrives (rare stream stall), force the
     // handoff shortly after the song should have finished.
     const remaining = isNaN(outgoingPlayer.duration)
         ? 3
         : Math.max(0, outgoingPlayer.duration - outgoingPlayer.currentTime);
-    coldTimeoutId = setTimeout(() => { if (coldFireFn) coldFireFn(); }, (remaining + 3) * 1000);
+    coldTimeoutId = setTimeout(() => { if (coldFireFn === fireFn) fireFn(); }, (remaining + 3) * 1000);
 }
 
 /**
@@ -379,13 +437,12 @@ function startColdTransition(nextTrack) {
  * point, constant-power gain curves, then a 5s tempo ramp back to 1.0x.
  * @param {object} nextTrack - Track to transition into (with bpm/beatOffset).
  */
-function startCrossfade(nextTrack) {
+async function startCrossfade(nextTrack) {
     // The DJ's transition decision: songs with an abrupt recorded ending get a
     // cold handoff (play to the end, then drop the next track); songs with a
     // mastered fade-out get the usual beatmatched slow fade.
     if (currentTrack && currentTrack.endingCold && !isCrossfading) {
-        startColdTransition(nextTrack);
-        return;
+        return startColdTransition(nextTrack);
     }
     // If a crossfade is already in progress, force-complete it before starting the next one.
     // This prevents "skipping" skip commands when buttons are pressed rapidly.
@@ -404,6 +461,8 @@ function startCrossfade(nextTrack) {
         isCrossfading = false;
         sendEvent('crossfade-end');
     }
+
+    const myToken = ++transitionToken;
 
     if (audioCtx.state === 'suspended') audioCtx.resume();
     isCrossfading = true;
@@ -425,18 +484,28 @@ function startCrossfade(nextTrack) {
     });
 
     const secureUrl = mediaUrlForPath(nextTrack.path);
-    inactivePlayer.src = secureUrl;
-    inactivePlayer.playbackRate = clampedPlaybackRateIn;
-    inactivePlayer.volume = 0;
+    const outgoingPlayer = activePlayer;
+    const incomingPlayer = inactivePlayer;
+    const outgoingGainNode = activeGainNode;
+    const incomingGainNode = inactiveGainNode;
 
-    if (outputDeviceId && typeof inactivePlayer.setSinkId === 'function') {
-        inactivePlayer.setSinkId(outputDeviceId).catch(err => console.error(`${err.name}: ${err.message}`));
+    incomingPlayer.src = secureUrl;
+    incomingPlayer.playbackRate = clampedPlaybackRateIn;
+    incomingPlayer.volume = 0;
+
+    if (outputDeviceId && typeof incomingPlayer.setSinkId === 'function') {
+        incomingPlayer.setSinkId(outputDeviceId).catch(err => console.error(`${err.name}: ${err.message}`));
+    }
+
+    await waitForMetadata(incomingPlayer);
+    if (myToken !== transitionToken) {
+        return;
     }
 
     // Calculate phase alignment (beat synchronization)
     // We add a tiny 50ms buffer to account for the play() execution overhead
     const startIn = computeBeatAlignedCue({
-        currentTimeOut: activePlayer.currentTime,
+        currentTimeOut: outgoingPlayer.currentTime,
         currentBpm,
         currentOffset,
         nextBpm,
@@ -444,7 +513,7 @@ function startCrossfade(nextTrack) {
         bufferSec: 0.050
     });
 
-    inactivePlayer.currentTime = startIn;
+    incomingPlayer.currentTime = startIn;
     sendEvent('log', {
         message: `Beat matching: Cueing incoming track "${nextTrack.title}" at ${startIn.toFixed(3)}s to align with outgoing beat grid`,
         type: 'system'
@@ -455,12 +524,6 @@ function startCrossfade(nextTrack) {
     const incomingGainMul = computeNormalizationGain(nextTrack);
 
     // Swap active and inactive players
-    const outgoingPlayer = activePlayer;
-    const incomingPlayer = inactivePlayer;
-
-    const outgoingGainNode = activeGainNode;
-    const incomingGainNode = inactiveGainNode;
-
     activePlayer = incomingPlayer;
     inactivePlayer = outgoingPlayer;
 
@@ -487,12 +550,16 @@ function startCrossfade(nextTrack) {
         inactiveGainNode.gain.setTargetAtTime(0, audioCtx.currentTime, 0.02);
 
         activePlayer.play().then(() => {
+            if (myToken !== transitionToken) return;
             rampPlaybackRate(activePlayer, 1.0, 5000);
             isCrossfading = false;
             sendEvent('crossfade-end');
         }).catch(err => {
+            if (myToken !== transitionToken) return;
             console.error(err);
             isCrossfading = false;
+            sendEvent('crossfade-end');
+            sendEvent('error', { message: `Playback error: ${err.message}`, path: nextTrack.path });
         });
         return;
     }
@@ -500,6 +567,7 @@ function startCrossfade(nextTrack) {
     // Use a Constant Power crossfade curve (square root) for a smoother, fuller sound
     // This prevents the "volume dip" in the middle of a linear crossfade.
     activePlayer.play().then(() => {
+        if (myToken !== transitionToken) return;
         let elapsed = 0;
         const intervalTime = 40; // Smoother 40ms steps
         const totalSteps = (crossfadeDuration * 1000) / intervalTime;
@@ -535,6 +603,7 @@ function startCrossfade(nextTrack) {
             }
         }, intervalTime);
     }).catch(err => {
+        if (myToken !== transitionToken) return;
         sendEvent('log', {
             message: `Crossfade failed for "${nextTrack.title}": ${err.message}. Hard switching...`,
             type: 'warning'
@@ -546,6 +615,7 @@ function startCrossfade(nextTrack) {
         inactiveGainNode.gain.setTargetAtTime(0, audioCtx.currentTime, 0.02);
         isCrossfading = false;
         sendEvent('crossfade-end');
+        sendEvent('error', { message: `Playback error: ${err.message}`, path: nextTrack.path });
     });
 }
 

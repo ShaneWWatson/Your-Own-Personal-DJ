@@ -608,17 +608,27 @@ function logConsole(message, type = 'system') {
 }
 
 // Custom Notification Dialog
+let notificationTimeoutId = null;
+
 function showNotification(title, message) {
   popupTitle.innerText = title;
   popupMessage.innerText = message;
   popupNotification.classList.remove('hidden');
-  
-  setTimeout(() => {
+
+  if (notificationTimeoutId) {
+    clearTimeout(notificationTimeoutId);
+  }
+  notificationTimeoutId = setTimeout(() => {
     popupNotification.classList.add('hidden');
+    notificationTimeoutId = null;
   }, 5000);
 }
 
 btnPopupClose.addEventListener('click', () => {
+  if (notificationTimeoutId) {
+    clearTimeout(notificationTimeoutId);
+    notificationTimeoutId = null;
+  }
   popupNotification.classList.add('hidden');
 });
 
@@ -1977,7 +1987,6 @@ function setUpDiscordSettings() {
       if (result && result.ok) {
         discordStatus.username = '';
         discordStatus.connected = false;
-        discordClientSecretInput.value = '';
         updateDiscordSettingsUI();
         logConsole('Discord account unlinked.', 'info');
       }
@@ -2394,6 +2403,7 @@ function setUpMoodSelector() {
       } else {
         customMoodContainer.classList.add('hidden');
         state.customMoodPrompt = '';
+        customMoodInput.value = '';
         logConsole(`Mood changed to: ${state.mood}`, 'info');
         state.queue = [];
         fillQueue();
@@ -2450,13 +2460,16 @@ function setUpAudioPlayerControls() {
     if (state.currentTime > 3 || state.history.length <= 1) {
       sendAudioCommand('seek', { time: 0 });
     } else {
-      // Pop current and pop previous to play it
-      state.history.pop(); 
-      const prev = state.history.pop();
-      if (prev) {
+      const prev = state.history[state.history.length - 2];
+      const track = prev && state.library.find(t => t.path === prev.path);
+      if (track) {
+        // Pop current and previous only after confirming the previous track still exists
+        state.history.pop();
+        state.history.pop();
         state.isCrossfading = false;
-        const track = state.library.find(t => t.path === prev.path);
         playTrack(track);
+      } else {
+        sendAudioCommand('seek', { time: 0 });
       }
     }
   });
@@ -2464,6 +2477,7 @@ function setUpAudioPlayerControls() {
   volumeSlider.addEventListener('input', (e) => {
     const vol = e.target.value / 100;
     state.masterVolume = vol;
+    if (vol > 0) state.isMuted = false;
     sendAudioCommand('set-volume', { volume: vol });
     updateVolumeIcon(vol);
   });
@@ -2592,6 +2606,7 @@ async function playNextFromQueue() {
     const nextItem = state.queue.shift();
     const track = state.library.find(t => t.path === nextItem.path);
     renderQueue();
+    if (!track) return;
     await playTrack(track);
   }
 }
@@ -2606,6 +2621,7 @@ async function skipTrack() {
       const nextItem = state.queue.shift();
       const track = state.library.find(t => t.path === nextItem.path);
       renderQueue();
+      if (!track) return;
 
       if (state.currentTrack) {
         sendAudioCommand('start-crossfade', { nextTrack: track });
@@ -2627,10 +2643,14 @@ async function playNextTrackFromQueue() {
   isTransitioning = true;
 
   try {
+    if (state.queue.length === 0) {
+      await fillQueue();
+    }
     if (state.queue.length > 0) {
       const nextItem = state.queue.shift();
       const track = state.library.find(t => t.path === nextItem.path);
       renderQueue();
+      if (!track) return;
       sendAudioCommand('start-crossfade', { nextTrack: track });
     }
   } finally {
@@ -2698,10 +2718,14 @@ function startSimulatedVisualizer() {
 }
 
 function drawSimulatedVisualizer() {
-  animFrameId = requestAnimationFrame(drawSimulatedVisualizer);
   ctx.clearRect(0, 0, canvas.width, canvas.height);
-  
-  if (!state.isPlaying) return;
+
+  if (!state.isPlaying) {
+    animFrameId = null;
+    return;
+  }
+
+  animFrameId = requestAnimationFrame(drawSimulatedVisualizer);
 
   const time = Date.now() * 0.003;
   const numBars = 48;
