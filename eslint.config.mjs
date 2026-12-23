@@ -72,7 +72,26 @@ export default [
         escapeHtml: 'readonly',
         cleanGenre: 'readonly',
         normalizeKey: 'readonly',
-        NON_MUSIC_GENRES: 'readonly'
+        NON_MUSIC_GENRES: 'readonly',
+        // from lib/dj-engine.js, loaded before renderer.js
+        SONIC_PROFILES: 'readonly',
+        GENRE_MOOD_PROFILES: 'readonly',
+        CRISIS_PATTERNS: 'readonly',
+        MBID_UUID_RE: 'readonly',
+        wordMatch: 'readonly',
+        getSonicProfile: 'readonly',
+        detectGenreMood: 'readonly',
+        detectCrisisContent: 'readonly',
+        getPrimaryArtist: 'readonly',
+        areGenresCompatible: 'readonly',
+        doesTrackMatchMood: 'readonly',
+        getHeuristicScore: 'readonly',
+        getHeuristicMetadata: 'readonly',
+        weightedRandomPick: 'readonly',
+        detectColdEnding: 'readonly',
+        stripId3v2: 'readonly',
+        isAlbumArtValid: 'readonly',
+        sanitizeLibraryTrack: 'readonly'
       }
     }
   },
@@ -97,7 +116,9 @@ export default [
         require: 'readonly',
         Buffer: 'readonly',
         atob: 'readonly',
-        console: 'readonly'
+        console: 'readonly',
+        Uint8Array: 'readonly',
+        globalThis: 'readonly'
       }
     }
   },
