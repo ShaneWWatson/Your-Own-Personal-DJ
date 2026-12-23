@@ -9,10 +9,14 @@ and the project uses [Semantic Versioning](https://semver.org/).
 ### Fixed
 - Settings shows the real app version (it was hard-coded as 2.2.0).
 - The Settings window now scrolls on short screens instead of running off the bottom, with its title and close button kept in view. Pop-ups never grow taller than the app window.
+- Decimal BPM values stored in metadata are normalized consistently instead of being dropped or mismatched.
+- Resolved runtime reliability bugs across `main.js`, `renderer.js`, and `audio-renderer.js`: scrobble timer races on rapid skips, crossfade/cold-ending cueing after metadata load and playback error recovery, visualizer animation loop cleanup when paused, empty-queue crossfade refill, previous-track fallback, volume unmute state, and notification timeout / album-art MIME handling.
 
 ### Added
 - Linux (x64) build: `npm run build:linux`, a `.deb` installer via `npm run package:deb`, and a
   **Build Linux app** GitHub Actions workflow that produces the `.deb` and a portable `.tar.gz`.
+- **Build Windows app** GitHub Actions workflow (`.github/workflows/build-windows.yml`) and 3-OS CI matrix (Linux, Windows, and macOS) in `.github/workflows/ci.yml`.
+- Expanded `node:test` unit test coverage for `lib/` modules, `discord-rpc.js`, `lastfm.js`, `scripts/package-app.js`, and static HTML/IPC wiring.
 
 ### Security
 - Fixes from the GitHub security scan:
@@ -41,6 +45,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 ### Changed
 - Packaged builds leave out node-llama-cpp's CUDA back-ends, cutting the app from about 1 GB to
   about 600 MB. The optional local Lyric Mood AI uses Vulkan or the CPU instead.
+- Extracted pure shared logic into `lib/` (`metadata.js`, `mp3-health.js`, `dj-engine.js`, `audio-math.js`, `essentia-heuristics.mjs`) for direct unit testing and reuse.
+- Centralized `@electron/packager` build configuration in `scripts/package-app.js` for Windows, macOS, and Linux targets.
 
 ## [2.1.0] - 2026-12-02
 
