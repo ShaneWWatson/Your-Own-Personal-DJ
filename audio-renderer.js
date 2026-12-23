@@ -217,7 +217,7 @@ function waitForMetadata(player, timeoutMs = 3000) {
 
 // Command Executions
 function playTrack(track) {
-    transitionToken++;
+    const myToken = ++transitionToken;
     if (crossfadeInterval) clearInterval(crossfadeInterval);
     cancelPendingCold();
     isCrossfading = false;
@@ -258,6 +258,7 @@ function playTrack(track) {
     }
 
     activePlayer.play().then(() => {
+        if (myToken !== transitionToken) return;
         sendEvent('crossfade-start', { track });
         sendEvent('crossfade-end');
         // Diagnostic breadcrumb for "it plays but I hear nothing" reports
@@ -266,6 +267,7 @@ function playTrack(track) {
             type: 'system'
         });
     }).catch(err => {
+        if (myToken !== transitionToken) return;
         sendEvent('error', { message: `Playback error: ${err.message}`, path: track.path });
     });
 }

@@ -102,6 +102,7 @@ test('runPackage rejects on unknown target', async () => {
 
 test('IGNORE_PATTERNS matches dev, doc, test, backup, and CUDA paths', () => {
   assert.ok(Array.isArray(IGNORE_PATTERNS));
+  assert.equal(Object.isFrozen(IGNORE_PATTERNS), true);
   for (const pattern of IGNORE_PATTERNS) {
     assert.ok(pattern instanceof RegExp, `Expected RegExp, got ${typeof pattern}`);
   }
@@ -109,6 +110,8 @@ test('IGNORE_PATTERNS matches dev, doc, test, backup, and CUDA paths', () => {
   const shouldIgnore = [
     '/.github/ci.yml',
     '/.vscode/settings.json',
+    '/.worktrees/foo/bar.js',
+    '/.superpowers/sdd/progress.md',
     '/.env',
     '/.hintrc',
     '/.gitattributes',

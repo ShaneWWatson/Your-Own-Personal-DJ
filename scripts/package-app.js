@@ -20,11 +20,13 @@ const ASAR_UNPACK_GLOB = '**/node_modules/{node-llama-cpp,@node-llama-cpp}/**';
 /**
  * Regex patterns passed to `@electron/packager` `ignore` option.
  * Note: `lib/` must remain packaged inside app.asar and is intentionally not ignored.
- * @type {RegExp[]}
+ * @type {readonly RegExp[]}
  */
-const IGNORE_PATTERNS = [
+const IGNORE_PATTERNS = Object.freeze([
   /^\/\.github/,
   /^\/\.vscode/,
+  /^\/\.worktrees/,
+  /^\/\.superpowers/,
   /^\/\.env/,
   /^\/\.hintrc/,
   /^\/\.gitattributes/,
@@ -37,7 +39,7 @@ const IGNORE_PATTERNS = [
   /^\/debug\.log/,
   /\.bak[0-9]*$/,
   /\/node_modules\/@node-llama-cpp\/[^/]*-cuda/
-];
+]);
 
 /**
  * Per-target platform, architecture, output directory, and icon/executable overrides.

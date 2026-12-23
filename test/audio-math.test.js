@@ -156,13 +156,21 @@ test('computeBeatAlignedCue handles negative (currentTimeOut - currentOffset) wr
   assert.ok(cueDeepNeg >= 0 && cueDeepNeg < beatInFast, `cue ${cueDeepNeg} must be in [0, ${beatInFast})`);
 });
 
-test('computeBeatAlignedCue treats null/undefined nextOffset as 0 and invalid BPMs as 100', () => {
+test('computeBeatAlignedCue treats null/undefined/NaN nextOffset as 0 and invalid BPMs as 100', () => {
   const cueNull = computeBeatAlignedCue({
     currentTimeOut: 0.6,
     currentBpm: 0,
     currentOffset: 0,
     nextBpm: null,
     nextOffset: null,
+    bufferSec: 0.05
+  });
+  const cueNaN = computeBeatAlignedCue({
+    currentTimeOut: 0.6,
+    currentBpm: 100,
+    currentOffset: 0,
+    nextBpm: 100,
+    nextOffset: NaN,
     bufferSec: 0.05
   });
   const cueZero = computeBeatAlignedCue({
@@ -174,6 +182,7 @@ test('computeBeatAlignedCue treats null/undefined nextOffset as 0 and invalid BP
   });
   assert.ok(Math.abs(cueNull - cueZero) < EPS);
   assert.ok(Math.abs(cueNull - 0.05) < EPS, `expected 0.05, got ${cueNull}`);
+  assert.ok(Math.abs(cueNaN - cueZero) < EPS, `expected ${cueZero}, got ${cueNaN}`);
 });
 
 test('lib/audio-math.js loads as a classic browser script and exposes globals', () => {
