@@ -18,8 +18,48 @@ const fs = require('fs');
 const path = require('path');
 
 /**
- * Canonical form of a path for comparison: absolute, symlinks resolved when
- * the path exists, and case-folded on case-insensitive platforms.
+ * Resolve a path's real on-disk location even when the leaf (or intermediate
+ * segments) does not exist yet, by walking up to the deepest existing ancestor
+ * and following dangling symlinks safely.
+ * @param {string} resolved - Already pathLib.resolve()'d path.
+ * @param {object} pathLib - path.win32 or path.posix.
+ * @param {number} [depth=0] - Recursion guard for dangling symlink chains.
+ * @returns {string}
+ */
+function resolveDeepestExisting(resolved, pathLib, depth = 0) {
+  if (depth > 16) return resolved;
+  const tail = [];
+  let current = resolved;
+
+  while (true) {
+    try {
+      const real = fs.realpathSync.native(current);
+      return tail.length ? pathLib.join(real, ...tail.reverse()) : real;
+    } catch {
+      // Check for a dangling symlink so a symlink pointing outside an
+      // approved folder cannot bypass isInside() when its target is missing.
+      try {
+        if (fs.lstatSync(current).isSymbolicLink()) {
+          const linkTarget = pathLib.resolve(pathLib.dirname(current), fs.readlinkSync(current));
+          const resolvedTarget = resolveDeepestExisting(linkTarget, pathLib, depth + 1);
+          return tail.length ? pathLib.join(resolvedTarget, ...tail.reverse()) : resolvedTarget;
+        }
+      } catch {
+        // Not a symlink / does not exist — keep walking up.
+      }
+
+      const parent = pathLib.dirname(current);
+      if (parent === current) return resolved;
+      tail.push(pathLib.basename(current));
+      current = parent;
+    }
+  }
+}
+
+/**
+ * Canonical form of a path for comparison: absolute, symlinks/aliases resolved
+ * via the deepest existing ancestor when targeting the host platform, and
+ * case-folded on case-insensitive platforms.
  * @param {string} p
  * @param {string} platform - process.platform
  * @returns {string}
@@ -27,10 +67,8 @@ const path = require('path');
 function canonical(p, platform) {
   const pathLib = platform === 'win32' ? path.win32 : path.posix;
   let resolved = pathLib.resolve(String(p));
-  try {
-    resolved = fs.realpathSync.native(resolved);
-  } catch {
-    // Missing paths keep their resolved spelling.
+  if (platform === process.platform) {
+    resolved = resolveDeepestExisting(resolved, pathLib);
   }
   // Windows paths are case-insensitive. macOS volumes can be case-sensitive,
   // so there we rely on realpath (which returns the on-disk spelling) instead

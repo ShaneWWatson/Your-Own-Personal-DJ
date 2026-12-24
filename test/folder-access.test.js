@@ -80,3 +80,49 @@ test('macOS paths are not case-folded (case-sensitive volumes)', () => {
   assert.equal(isInside('/Users/me/music/a.mp3', '/Users/me/Music', 'darwin'), false);
   assert.equal(isInside('/Users/me/Music/a.mp3', '/Users/me/Music', 'darwin'), true);
 });
+
+test('canModify resolves aliased or symlinked ancestors for non-existent child files', (t) => {
+  const { dir, store } = tempStore();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const target = path.join(dir, 'Target');
+  const alias = path.join(dir, 'Alias');
+  fs.mkdirSync(target);
+  try {
+    fs.symlinkSync(target, alias, process.platform === 'win32' ? 'junction' : 'dir');
+  } catch (err) {
+    if (err.code === 'EPERM' || err.code === 'EACCES') {
+      t.skip('symlinks/junctions not permitted in this environment');
+      return;
+    }
+    throw err;
+  }
+
+  const fa = createFolderAccess(store, process.platform);
+  fa.syncFolders([alias]);
+  assert.equal(fa.canModify(path.join(alias, 'not-yet-created.mp3')), true);
+  assert.equal(fa.canModify(path.join(target, 'not-yet-created.mp3')), true);
+  assert.equal(fa.canModify(path.join(dir, 'outside.mp3')), false);
+});
+
+test('isInside resolves aliased ancestor when leaf file does not exist', (t) => {
+  const origRealpath = fs.realpathSync.native;
+  t.after(() => { fs.realpathSync.native = origRealpath; });
+
+  const isWin = process.platform === 'win32';
+  const aliasDir = isWin ? 'C:\\Users\\RUNNER~1\\Music' : '/var/folders/tmp/Music';
+  const realDir = isWin ? 'C:\\Users\\runneradmin\\Music' : '/private/var/folders/tmp/Music';
+  const missingChild = isWin ? `${aliasDir}\\song.mp3` : `${aliasDir}/song.mp3`;
+  const outsideFile = isWin ? 'C:\\Users\\runneradmin\\Other\\song.mp3' : '/private/var/folders/tmp/Other/song.mp3';
+
+  fs.realpathSync.native = (p) => {
+    const key = isWin ? p.toLowerCase() : p;
+    const expected = isWin ? aliasDir.toLowerCase() : aliasDir;
+    if (key === expected) return realDir;
+    const err = new Error(`ENOENT: no such file or directory, lstat '${p}'`);
+    err.code = 'ENOENT';
+    throw err;
+  };
+
+  assert.equal(isInside(missingChild, aliasDir, process.platform), true);
+  assert.equal(isInside(outsideFile, aliasDir, process.platform), false);
+});
