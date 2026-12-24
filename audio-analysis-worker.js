@@ -22,8 +22,8 @@
  * from a track's text metadata: this worker performs REAL audio analysis
  * on the decoded PCM samples using Essentia.js (AGPL-3.0).
  *
- * The renderer decodes the audio file (it has access to OfflineAudioContext)
- * and transfers the raw mono Float32Array + sample rate to this worker. This
+ * The decode worker produces a bounded mono Float32Array which the renderer
+ * transfers along with its sample rate to this worker. This
  * worker then runs Essentia's algorithms and returns grounded results.
  * ---------------------------------------------------------------------------
  */

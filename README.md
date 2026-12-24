@@ -14,7 +14,7 @@ Your Own Personal DJ is a premium desktop audio player built on Electron and the
 ## Key Features
 
 - **Local Audio Analysis (Essentia.js)**: Uses a locally running **Essentia.js** WebAssembly engine to analyze the actual audio waveform — not just the file's text tags. It extracts true BPM (`RhythmExtractor2013`), musical key/scale (`KeyExtractor`), beat positions, and derives a mood tag from the measured tempo, key mode, and loudness. All analysis runs on-device; nothing is uploaded.
-- **Advanced Transient Downbeat Matching**: Determines the exact downbeat offset (`BeatOffset`) of each track from Essentia's detected beat positions, with a built-in Web Audio API envelope peak-detector as a fallback if analysis is unavailable.
+- **Advanced Transient Downbeat Matching**: Determines the exact downbeat offset (`BeatOffset`) of each track from Essentia's detected beat positions, with a built-in envelope peak detector as a fallback if analysis is unavailable.
 - **Seamless DJ Transitions**:
   - **Tempo Matching**: Matches the tempo of the incoming song to the outgoing song by adjusting its playback speed (`playbackRate`) within a +/- 15% range.
   - **Phase Alignment**: Automatically computes the cue point of the incoming track to align its beats mathematically with the outgoing track's beat grid, preventing tempo clashing or "double beats."
@@ -41,7 +41,7 @@ Your Own Personal DJ is designed to keep your project files clean and adhere to 
   - **Legacy `library.md`**: Older versions stored the library as a Markdown file at the same location. On first launch, the app automatically migrates it into IndexedDB and renames it to `library.md.migrated`.
 - **Integration & AI Settings**:
   - Configuration for the optional features lives as small JSON files in the same app-data directory: `ai-config.json` (Lyric Mood AI provider/model and, if used, your Anthropic API key), `discord-config.json`, and `lastfm-config.json`. If you enable the local Lyric Mood AI, its language model is stored once in a `models/` subfolder. These files stay on your machine and are never uploaded.
-  - Secret values inside those files (API keys, OAuth tokens, shared secrets) are encrypted at rest with Electron `safeStorage` (Windows DPAPI). Configs saved by older versions are re-encrypted automatically on the next launch.
+  - Secret values inside those files (API keys, OAuth tokens, shared secrets) are encrypted at rest with Electron `safeStorage` (Windows DPAPI). Configs saved by older versions are re-encrypted automatically at launch when secure OS storage is available. If encryption fails, credential saves report an error and leave the existing file unchanged.
   - The main-screen Lyric Mood AI on/off preference is remembered in the renderer's local storage, so it persists across sessions independently of the analysis database.
 - **Media Files**:
   - **Location**: Your music files stay exactly where they are on your system. The app uses a secure custom Electron streaming protocol (`app-media://`) to stream audio directly from your local folders without copying, duplicating, or uploading them anywhere.

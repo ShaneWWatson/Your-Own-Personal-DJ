@@ -56,7 +56,6 @@ export default [
         navigator: 'readonly',
         atob: 'readonly',
         AudioContext: 'readonly',
-        OfflineAudioContext: 'readonly',
         requestAnimationFrame: 'readonly',
         cancelAnimationFrame: 'readonly',
         setTimeout: 'readonly',
@@ -64,7 +63,6 @@ export default [
         setInterval: 'readonly',
         clearInterval: 'readonly',
         Float32Array: 'readonly',
-        Uint8Array: 'readonly',
         // from media-url.js, loaded before these scripts
         mediaUrlForPath: 'readonly',
         artUrlForPath: 'readonly',
@@ -137,13 +135,15 @@ export default [
     }
   },
   {
-    files: ['audio-analysis-worker.js'],
+    files: ['audio-analysis-worker.js', 'audio-decode-worker.mjs'],
     languageOptions: {
       ecmaVersion: 2024,
       sourceType: 'module',
       globals: {
         self: 'readonly',
         postMessage: 'readonly',
+        fetch: 'readonly',
+        WebAssembly: 'readonly',
         console: 'readonly',
         Float32Array: 'readonly'
       }

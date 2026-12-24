@@ -11,7 +11,7 @@ as its code of conduct.
 
 ## Reporting
 
-Report unacceptable behavior to **werisetech@gmail.com**. Reports are handled privately.
+Report unacceptable behavior to **shadowhawkxtech@gmail.com**. Reports are handled privately.
 The maintainer may remove comments, issues, or pull requests that break these rules, and
 may block repeat offenders.
 
