@@ -142,7 +142,7 @@ YourOwnPersonalDJ/
 ├── test/                       # Unit tests (node:test) — run with `npm test`
 ├── docs/MIGRATION_NOTES.md     # Historical notes on the Gemma → Essentia.js migration
 ├── icon.icns                   # macOS app icon (generated from icon.png)
-├── .github/workflows/          # CI (`ci.yml`) + `build-windows.yml`, `build-macos.yml`, `build-linux.yml`
+├── .github/workflows/          # CI (`ci.yml`, `ci-macos.yml`) + `build-windows.yml`, `build-macos.yml`, `build-linux.yml`
 ├── scripts/package-app.js      # Centralized @electron/packager build script for win/mac/linux
 ├── scripts/make-deb.sh         # Wraps the Linux build into a .deb installer (dpkg-deb)
 ├── .github/dependabot.yml      # Weekly npm / monthly Actions update PRs
@@ -165,7 +165,7 @@ YourOwnPersonalDJ/
   ```bash
   npm test
   ```
-- **Continuous integration**: Every push to `main` and every pull request runs lint and unit tests across Linux, Windows, and macOS alongside `npm audit` on GitHub Actions (`.github/workflows/ci.yml`).
+- **Continuous integration**: Every push to `main` and every pull request runs lint and unit tests on Linux and Windows alongside `npm audit` on GitHub Actions (`.github/workflows/ci.yml`); macOS lint and unit tests run daily and on demand in `.github/workflows/ci-macos.yml`.
 - **Native AI back-end**: `node-llama-cpp` is loaded with `build: 'never'`, so only its prebuilt binaries are used and nothing is compiled from source at runtime.
 - **Packaging hygiene**: `scripts/package-app.js` holds the shared ignore patterns so development-only files (`.github/`, `.worktrees/`, `.superpowers/`, `docs/`, `scripts/`, `test/`, lint config, `debug.log`, `.bak` backups) and the large CUDA back-ends are never packed into the app.
 - **File-write safety**: Tag writing and MP3 repair only touch files inside the music folders you added (`folder-access.js`). The approved list is kept in `approved-folders.json` in the app-data folder.

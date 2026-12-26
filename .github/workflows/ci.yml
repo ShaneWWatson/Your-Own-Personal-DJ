@@ -1,4 +1,6 @@
-# Lint and unit tests on every push and pull request across Linux, Windows, and macOS.
+# Lint and unit tests on every push and pull request across Linux and Windows.
+# macOS lint and unit tests run in ci-macos.yml (scheduled + manual) so
+# GitHub-hosted macOS runner capacity cancellations don't break push/PR CI.
 name: CI
 
 on:
@@ -18,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     env:
       # Lint and unit tests don't launch Electron, so skip its ~100 MB download
