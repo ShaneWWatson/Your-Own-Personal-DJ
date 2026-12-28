@@ -8,8 +8,9 @@ const os = require('os');
 const path = require('path');
 const { createFolderAccess, isInside } = require('../folder-access');
 
-function tempStore() {
+function tempStore(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'yopdj-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   return { dir, store: path.join(dir, 'approved-folders.json') };
 }
 
@@ -27,8 +28,8 @@ test('isInside: POSIX paths', () => {
   assert.equal(isInside('/etc/passwd', '/home/me/Music', 'linux'), false);
 });
 
-test('first sync after upgrade adopts the saved folders', () => {
-  const { dir, store } = tempStore();
+test('first sync after upgrade adopts the saved folders', (t) => {
+  const { dir, store } = tempStore(t);
   const fa = createFolderAccess(store, process.platform);
   const music = path.join(dir, 'Music');
   fs.mkdirSync(music);
@@ -40,8 +41,8 @@ test('first sync after upgrade adopts the saved folders', () => {
   assert.deepEqual(createFolderAccess(store, process.platform).list(), [music]);
 });
 
-test('later syncs reject folders that were never picked', () => {
-  const { dir, store } = tempStore();
+test('later syncs reject folders that were never picked', (t) => {
+  const { dir, store } = tempStore(t);
   const fa = createFolderAccess(store, process.platform);
   const music = path.join(dir, 'Music');
   fs.mkdirSync(music);
@@ -51,8 +52,8 @@ test('later syncs reject folders that were never picked', () => {
   assert.equal(fa.canModify('/etc/hosts'), false);
 });
 
-test('picked folders are allowed; removed folders lose access', () => {
-  const { dir, store } = tempStore();
+test('picked folders are allowed; removed folders lose access', (t) => {
+  const { dir, store } = tempStore(t);
   const fa = createFolderAccess(store, process.platform);
   const a = path.join(dir, 'A');
   const b = path.join(dir, 'B');
@@ -66,8 +67,8 @@ test('picked folders are allowed; removed folders lose access', () => {
   assert.equal(fa.canModify(path.join(b, 'x.mp3')), true);
 });
 
-test('upgrade adoption skips the filesystem root and missing folders', () => {
-  const { dir, store } = tempStore();
+test('upgrade adoption skips the filesystem root and missing folders', (t) => {
+  const { dir, store } = tempStore(t);
   const fa = createFolderAccess(store, process.platform);
   const music = path.join(dir, 'Music');
   fs.mkdirSync(music);
@@ -82,8 +83,7 @@ test('macOS paths are not case-folded (case-sensitive volumes)', () => {
 });
 
 test('canModify resolves aliased or symlinked ancestors for non-existent child files', (t) => {
-  const { dir, store } = tempStore();
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const { dir, store } = tempStore(t);
   const target = path.join(dir, 'Target');
   const alias = path.join(dir, 'Alias');
   fs.mkdirSync(target);

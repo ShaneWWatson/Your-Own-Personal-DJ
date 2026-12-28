@@ -786,7 +786,7 @@ function renderLibraryTable() {
   libraryTableBody.innerHTML = tracks.map(track => {
     const isPlaying = state.currentTrack && state.currentTrack.path === track.path;
     const mood = track.mood ? track.mood.charAt(0).toUpperCase() + track.mood.slice(1) : '—';
-    return `<tr class="${isPlaying ? 'playing' : ''}" data-path="${escapeHtml(track.path)}" style="cursor:pointer">
+    return `<tr class="library-row-clickable${isPlaying ? ' playing' : ''}" data-path="${escapeHtml(track.path)}">
       <td>${escapeHtml(track.title || '—')}</td>
       <td>${escapeHtml(track.artist || '—')}</td>
       <td>${escapeHtml(track.album || '—')}</td>
@@ -2636,7 +2636,11 @@ async function skipTrack() {
       if (state.currentTrack) {
         sendAudioCommand('start-crossfade', { nextTrack: track });
       } else {
-        await playTrack(track);
+        state.currentTrack = track;
+        state.isCrossfading = false;
+        sendAudioCommand('play-track', { track });
+        updateNowPlayingUI();
+        await fillQueue();
       }
     }
   } finally {
@@ -2766,7 +2770,7 @@ async function enrichMetadata(artist, title) {
   enrichmentContent.innerHTML = `
     <div class="enrichment-placeholder">
       <div class="pulse-dot"></div>
-      <p style="margin-top: 8px;">Querying MusicBrainz Database...</p>
+      <p class="enrichment-status-text">Querying MusicBrainz Database...</p>
     </div>
   `;
 
@@ -2810,9 +2814,9 @@ async function enrichMetadata(artist, title) {
     const cleanTags = escapeHtml(tagsList);
 
     enrichmentContent.innerHTML = `
-      <div style="display:flex; flex-direction:column; gap: 8px;">
-        <div style="font-size:0.9rem; font-weight:700; color:white;">${cleanTitle}</div>
-        <div style="font-size:0.78rem; color:var(--primary-hover); margin-bottom: 4px;">by ${cleanArtistCredit}</div>
+      <div class="enrichment-details">
+        <div class="enrichment-track-title">${cleanTitle}</div>
+        <div class="enrichment-track-artist">by ${cleanArtistCredit}</div>
         
         <div class="enriched-data-grid">
           <div class="enriched-tag">

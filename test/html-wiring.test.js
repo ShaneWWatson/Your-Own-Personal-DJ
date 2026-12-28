@@ -145,12 +145,14 @@ test('every script src in index.html and audio.html resolves to an existing file
   }
 });
 
-test('every relative import in audio-analysis-worker.js resolves to an existing file', () => {
-  const imports = extractRelativeImports(readRepoFile('audio-analysis-worker.js'));
-  assert.ok(imports.length > 0, 'Expected relative imports in audio-analysis-worker.js');
-  for (const spec of imports) {
-    const absPath = path.resolve(ROOT, spec);
-    assert.ok(fs.existsSync(absPath), `audio-analysis-worker.js imports missing file: ${spec}`);
+test('every relative import in audio-analysis-worker.js and audio-decode-worker.mjs resolves to an existing file', () => {
+  for (const workerFile of ['audio-analysis-worker.js', 'audio-decode-worker.mjs']) {
+    const imports = extractRelativeImports(readRepoFile(workerFile));
+    assert.ok(imports.length > 0, `Expected relative imports in ${workerFile}`);
+    for (const spec of imports) {
+      const absPath = path.resolve(ROOT, spec);
+      assert.ok(fs.existsSync(absPath), `${workerFile} imports missing file: ${spec}`);
+    }
   }
 });
 
@@ -192,4 +194,12 @@ test('every IPC channel in preload.js has a matching handler or sender in main.j
 
   assert.deepEqual(unhandled, [], `preload.js invoke/send channels missing ipcMain handler: ${unhandled.join(', ')}`);
   assert.deepEqual(unsent, [], `preload.js on channels missing sender in main.js: ${unsent.join(', ')}`);
+});
+
+test('HTML pages enforce strict CSP without unsafe-inline styles or inline style attributes', () => {
+  for (const htmlFile of ['index.html', 'audio.html']) {
+    const html = readRepoFile(htmlFile);
+    assert.equal(html.includes("'unsafe-inline'"), false, `${htmlFile} CSP should not allow 'unsafe-inline'`);
+    assert.equal(/\sstyle\s*=/i.test(html), false, `${htmlFile} should not contain inline style= attributes`);
+  }
 });

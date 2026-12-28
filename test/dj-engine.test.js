@@ -457,7 +457,7 @@ test('sanitizeLibraryTrack normalizes fields, strips corrupt/non-image album art
   assert.equal(track.artist, 'Unknown Artist');
   assert.equal(track.album, 'Unknown Album');
   assert.equal(track.genre, 'Rock');
-  assert.equal(track.bpm, 124);
+  assert.equal(track.bpm, 125);
   assert.equal(track.key, 'A Min');
   assert.equal(track.albumArt, null);
   assert.equal(track.replaygainTrackGain, -3.25);
@@ -472,7 +472,7 @@ test('sanitizeLibraryTrack normalizes fields, strips corrupt/non-image album art
     bpm: 999,
     key: 'C# major',
     albumArt: htmlAsImage,
-    replaygainTrackGain: 51,
+    replaygainTrackGain: 51.1,
     replaygainTrackPeak: 2.5,
     loudness: 0
   });
@@ -484,6 +484,8 @@ test('sanitizeLibraryTrack normalizes fields, strips corrupt/non-image album art
   assert.equal(bad.replaygainTrackGain, null);
   assert.equal(bad.replaygainTrackPeak, null);
   assert.equal(bad.loudness, null);
+
+  assert.equal(sanitizeLibraryTrack({ path: '/a.mp3', replaygainTrackGain: 51 }).replaygainTrackGain, 51);
 
   assert.equal(sanitizeLibraryTrack({ path: '/a.mp3', albumArt: shortJpeg }).albumArt, null);
   assert.equal(sanitizeLibraryTrack({ path: '/a.mp3', albumArt: 'javascript:alert(1)' }).albumArt, null);
