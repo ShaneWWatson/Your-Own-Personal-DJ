@@ -997,7 +997,7 @@ app.whenReady().then(() => {
   // the MusicBrainz API doesn't satisfy — which surfaced as every art/metadata
   // lookup failing with "Failed to fetch". Injecting it here keeps the requests
   // simple (no preflight) while still identifying the app politely.
-  const MB_UA = `YourOwnPersonalDJ/${app.getVersion()} ( werisetech@gmail.com )`;
+  const MB_UA = `YourOwnPersonalDJ/${app.getVersion()} ( shadowhawkxtech@gmail.com )`;
   const UA_HOSTS = /(^|\.)(musicbrainz\.org|coverartarchive\.org|archive\.org)$/i;
   session.defaultSession.webRequest.onBeforeSendHeaders((details, callback) => {
     try {
@@ -1215,10 +1215,12 @@ app.on('will-quit', function () {
 });
 
 process.on('SIGINT', () => {
+  discordClient.disconnect();
   app.exit(0);
 });
 
 process.on('SIGTERM', () => {
+  discordClient.disconnect();
   app.exit(0);
 });
 

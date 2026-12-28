@@ -17,7 +17,7 @@ Security fixes are released for the latest minor version of each supported major
 Report privately by either:
 
 1. **GitHub private reporting** — on the repository's **Security** tab, choose **Report a vulnerability** (if enabled), or
-2. **Email** — werisetech@gmail.com with the subject line `SECURITY: Your Own Personal DJ`.
+2. **Email** — shadowhawkxtech@gmail.com with the subject line `SECURITY: Your Own Personal DJ`.
 
 Please include:
 

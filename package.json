@@ -1,6 +1,7 @@
 {
   "name": "your-own-personal-dj",
   "version": "2.1.0",
+  "private": true,
   "description": "A local DJ app that uses Essentia.js audio analysis to play music matching your mood.",
   "main": "main.js",
   "scripts": {

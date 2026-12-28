@@ -36,6 +36,7 @@ const IGNORE_PATTERNS = Object.freeze([
   /^\/scripts/,
   /^\/test/,
   /^\/icon\.icns/,
+  /^\/icon\.ico/,
   /^\/debug\.log/,
   /\.bak[0-9]*$/,
   /\/node_modules\/@node-llama-cpp\/[^/]*-cuda/
@@ -49,7 +50,8 @@ const TARGETS = Object.freeze({
   win: Object.freeze({
     platform: 'win32',
     arch: 'x64',
-    out: 'dist/win'
+    out: 'dist/win',
+    icon: 'icon.ico'
   }),
   mac: Object.freeze({
     platform: 'darwin',

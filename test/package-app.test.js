@@ -45,7 +45,7 @@ test('buildPackagerOptions builds win target options', () => {
   assert.equal(opts.out, 'dist/win');
   assert.equal(opts.overwrite, true);
   assert.deepEqual(opts.asar, EXPECTED_ASAR);
-  assert.equal(opts.icon, undefined);
+  assert.equal(opts.icon, 'icon.ico');
   assert.equal(opts.executableName, undefined);
   assert.equal(opts.ignore, IGNORE_PATTERNS);
 });
@@ -121,6 +121,7 @@ test('IGNORE_PATTERNS matches dev, doc, test, backup, and CUDA paths', () => {
     '/scripts/package-app.js',
     '/test/metadata.test.js',
     '/icon.icns',
+    '/icon.ico',
     '/debug.log',
     '/song.mp3.bak',
     '/song.mp3.bak12',

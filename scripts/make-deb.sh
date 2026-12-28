@@ -48,7 +48,7 @@ Version: $VERSION
 Section: sound
 Priority: optional
 Architecture: amd64
-Maintainer: Shane W Watson <werisetech@gmail.com>
+Maintainer: Shane W Watson <shadowhawkxtech@gmail.com>
 Installed-Size: $INSTALLED_KB
 Depends: libgtk-3-0 | libgtk-3-0t64, libnss3, libasound2 | libasound2t64, libxss1, libxtst6, libgbm1, libsecret-1-0
 Homepage: https://github.com/ShaneWWatson/Your-Own-Personal-DJ
