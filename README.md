@@ -132,6 +132,7 @@ YourOwnPersonalDJ/
 ├── styles.css                  # Styling design system (vanilla CSS layout)
 ├── renderer.js                 # UI logic: library, DJ selection engine, background processors
 ├── audio-analysis-worker.js    # Essentia.js worker: BPM, key, mood & beat-offset extraction
+├── audio-decode-worker.mjs     # Bounded FFmpeg WASM worker: decodes PCM windows safely
 ├── audio.html                  # Isolated audio playback engine window
 ├── audio-renderer.js           # Playback engine: normalization, crossfades, cold-ending handoffs
 ├── media-url.js                # Builds/parses app-media:// URLs (shared by main and both renderers)
@@ -142,6 +143,7 @@ YourOwnPersonalDJ/
 ├── test/                       # Unit tests (node:test) — run with `npm test`
 ├── docs/MIGRATION_NOTES.md     # Historical notes on the Gemma → Essentia.js migration
 ├── icon.icns                   # macOS app icon (generated from icon.png)
+├── icon.ico                    # Windows app icon (generated from icon.png)
 ├── .github/workflows/          # CI (`ci.yml`) + `build-windows.yml`, `build-macos.yml`, `build-linux.yml`
 ├── scripts/package-app.js      # Centralized @electron/packager build script for win/mac/linux
 ├── scripts/make-deb.sh         # Wraps the Linux build into a .deb installer (dpkg-deb)

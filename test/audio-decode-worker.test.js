@@ -1,3 +1,9 @@
+/**
+ * @file test/audio-decode-worker.test.js — Unit tests for bounded FFmpeg audio decoding.
+ *
+ * @license AGPL-3.0-or-later
+ * @copyright 2026 Shane W Watson
+ */
 const assert = require('node:assert/strict');
 const { resolve } = require('node:path');
 const { test } = require('node:test');

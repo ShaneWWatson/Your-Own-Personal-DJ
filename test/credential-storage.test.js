@@ -1,3 +1,9 @@
+/**
+ * @file test/credential-storage.test.js — Unit tests for fail-closed credential encryption.
+ *
+ * @license AGPL-3.0-or-later
+ * @copyright 2026 Shane W Watson
+ */
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');

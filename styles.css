@@ -1796,3 +1796,160 @@ input:checked + .slider-round:before {
     padding: 8px 12px;
   }
 }
+
+/* Settings Integrations & Modals (extracted from inline styles for strict CSP) */
+.settings-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  padding-top: 14px;
+}
+
+.settings-section-spaced {
+  margin-top: 6px;
+}
+
+.settings-desc {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  margin: 0;
+}
+
+.settings-fields-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.settings-input {
+  background: rgba(0, 0, 0, 0.3);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  color: white;
+  padding: 10px;
+  border-radius: 8px;
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  outline: none;
+  width: 100%;
+}
+
+.settings-checkbox-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.settings-checkbox {
+  cursor: pointer;
+  width: auto;
+  height: auto;
+}
+
+.settings-checkbox-label {
+  font-size: 0.8rem;
+  color: white;
+  cursor: pointer;
+  user-select: none;
+  margin: 0;
+}
+
+.settings-actions-end {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.settings-save-btn {
+  align-self: flex-end;
+}
+
+.btn-danger-soft {
+  background: rgba(220, 38, 38, 0.2);
+  border-color: rgba(220, 38, 38, 0.4);
+}
+
+.settings-user-info {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  display: none;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.settings-username {
+  color: var(--secondary);
+}
+
+.settings-instructions {
+  font-size: 0.68rem;
+  color: var(--text-muted);
+  line-height: 1.4;
+  margin-top: 4px;
+  border-top: 1px solid rgba(255, 255, 255, 0.03);
+  padding-top: 6px;
+}
+
+.settings-link {
+  color: var(--secondary);
+  text-decoration: none;
+}
+
+.settings-code {
+  background: rgba(255, 255, 255, 0.1);
+  padding: 1px 4px;
+  border-radius: 3px;
+  font-family: var(--font-mono);
+  font-size: 0.65rem;
+}
+
+.crisis-title {
+  font-size: 1.15rem;
+  font-weight: 700;
+  margin-bottom: 4px;
+}
+
+.crisis-body {
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+
+.crisis-list {
+  font-size: 0.9rem;
+  line-height: 1.7;
+  padding-left: 18px;
+  margin: 6px 0;
+}
+
+.crisis-cancel-btn {
+  font-size: 0.85rem;
+  padding: 8px 12px;
+}
+
+.library-row-clickable {
+  cursor: pointer;
+}
+
+.enrichment-status-text {
+  margin-top: 8px;
+}
+
+.enrichment-details {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.enrichment-track-title {
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: white;
+}
+
+.enrichment-track-artist {
+  font-size: 0.78rem;
+  color: var(--primary-hover);
+  margin-bottom: 4px;
+}

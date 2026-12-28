@@ -1,5 +1,12 @@
-// Decode only the PCM windows needed by background analysis. This worker is
-// disposable: the renderer terminates it on completion, failure or timeout.
+/**
+ * @file audio-decode-worker.mjs — Bounded FFmpeg WebAssembly audio decode worker.
+ *
+ * Decode only the PCM windows needed by background analysis. This worker is
+ * disposable: the renderer terminates it on completion, failure or timeout.
+ *
+ * @license AGPL-3.0-or-later
+ * @copyright 2026 Shane W Watson
+ */
 import createFFmpeg from './node_modules/@ffmpeg/core/dist/esm/ffmpeg-core.js';
 
 const MiB = 1024 * 1024;
